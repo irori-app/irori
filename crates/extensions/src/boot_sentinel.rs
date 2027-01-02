@@ -1,17 +1,11 @@
-//! Crash-resilient boot sentinel and `--safe-mode` recovery (`docs/EXTENSIONS.md` Section 2.3).
-//!
-//! When Irori starts with a non-builtin declarative pack or enabled functional
-//! extension, it writes a tiny JSON sentinel before creating the main window and
-//! clears it once the first frame renders. If the process crashes before the
-//! first frame clears the sentinel, the next launch automatically enters safe
-//! recovery without deleting user data.
+//! Crash-resilient boot sentinel and `--safe-mode` recovery.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 const SENTINEL_FILENAME: &str = "boot_sentinel.json";
@@ -20,9 +14,6 @@ const SENTINEL_FILENAME: &str = "boot_sentinel.json";
 pub struct SentinelRecord {
     pub active_pack: Option<String>,
     pub enabled_extensions: Vec<String>,
-    /// Active pack trial ID stored directly inside `boot_sentinel.json`
-    /// (never a separate `active_trial.json` file) so a crash during a trial
-    /// discards only the trial while preserving installed packs and extensions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_trial: Option<String>,
     pub armed_at_unix: u64,
@@ -30,45 +21,34 @@ pub struct SentinelRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootDecision {
-    /// User passed `--safe-mode`: suppress user packs and `irori-ext-host` for this session.
     SafeModeFlag,
-    /// Previous startup never reached its first frame: suppress user packs and
-    /// `irori-ext-host` for this session and notify the user.
     RecoveredFromCrash {
         previous_pack: Option<String>,
         previous_extensions: Vec<String>,
     },
-    /// Previous session crashed while previewing `discarded_trial`: discard
-    /// ONLY the trial pack while leaving installed packs and extensions enabled.
     RecoveredFromTrialCrash {
         discarded_trial: String,
         preserved_pack: Option<String>,
         preserved_extensions: Vec<String>,
     },
-    /// Non-builtin pack or extension is active; sentinel written until first frame.
     NormalArmed,
-    /// Only builtin theme and zero extensions are active; zero disk I/O needed.
     NormalUnarmed,
 }
 
 impl BootDecision {
-    /// Whether user packs and functional extensions must stay suppressed this session.
     pub fn suppress_addons(&self) -> bool {
         matches!(self, Self::SafeModeFlag | Self::RecoveredFromCrash { .. })
     }
-
-    /// Trial pack ID to discard when recovering from an active-trial crash.
     pub fn discarded_trial(&self) -> Option<&str> {
         match self {
             Self::RecoveredFromTrialCrash {
                 discarded_trial, ..
-            } => Some(discarded_trial.as_str()),
+            } => Some(discarded_trial),
             _ => None,
         }
     }
 }
 
-/// Manages the lifecycle of `<state_dir>/boot_sentinel.json`.
 pub struct BootSentinel;
 
 impl BootSentinel {
@@ -76,120 +56,101 @@ impl BootSentinel {
         state_dir.join(SENTINEL_FILENAME)
     }
 
-    /// Evaluate startup recovery policy (`--safe-mode` or stale crash sentinel)
-    /// without arming a new GPU paint sentinel yet.
-    ///
-    /// Used at startup so `--minimized` / `start_in_tray` launches do not arm
-    /// the GPU paint sentinel until the first window actually opens.
     pub fn check_recovery(state_dir: &Path, safe_mode_flag: bool) -> BootDecision {
         if safe_mode_flag {
             return BootDecision::SafeModeFlag;
         }
         let path = Self::sentinel_path(state_dir);
-        if path.is_file() {
-            let previous = std::fs::read(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<SentinelRecord>(&bytes).ok());
-            if let Err(e) = std::fs::remove_file(&path)
-                && e.kind() != std::io::ErrorKind::NotFound
-            {
-                tracing::warn!(
-                    "could not clear stale boot sentinel {}: {e}",
-                    path.display()
-                );
-            }
-            if let Some(trial_id) = previous
-                .as_ref()
-                .and_then(|r| r.active_trial.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(str::to_string)
-            {
-                return BootDecision::RecoveredFromTrialCrash {
-                    discarded_trial: trial_id,
-                    preserved_pack: previous.as_ref().and_then(|r| r.active_pack.clone()),
-                    preserved_extensions: previous
-                        .map(|r| r.enabled_extensions)
-                        .unwrap_or_default(),
-                };
-            }
-            return BootDecision::RecoveredFromCrash {
-                previous_pack: previous.as_ref().and_then(|r| r.active_pack.clone()),
-                previous_extensions: previous.map(|r| r.enabled_extensions).unwrap_or_default(),
+        if !path.is_file() {
+            return BootDecision::NormalUnarmed;
+        }
+        let prev = read_sentinel(state_dir);
+        remove_sentinel(state_dir);
+        let (pack, exts) = (
+            prev.as_ref().and_then(|r| r.active_pack.clone()),
+            prev.as_ref()
+                .map(|r| r.enabled_extensions.clone())
+                .unwrap_or_default(),
+        );
+        if let Some(trial) = prev
+            .as_ref()
+            .and_then(|r| r.active_trial.as_deref())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return BootDecision::RecoveredFromTrialCrash {
+                discarded_trial: trial.to_owned(),
+                preserved_pack: pack,
+                preserved_extensions: exts,
             };
         }
-        BootDecision::NormalUnarmed
+        BootDecision::RecoveredFromCrash {
+            previous_pack: pack,
+            previous_extensions: exts,
+        }
     }
 
-    /// Evaluate startup policy and arm the sentinel when needed.
     pub fn check_and_arm(
         state_dir: &Path,
         safe_mode_flag: bool,
         active_pack: Option<&str>,
         enabled_extensions: &[String],
     ) -> Result<BootDecision> {
-        let recovery = Self::check_recovery(state_dir, safe_mode_flag);
-        if recovery.suppress_addons() || recovery.discarded_trial().is_some() {
-            return Ok(recovery);
+        let rec = Self::check_recovery(state_dir, safe_mode_flag);
+        if rec.suppress_addons() || rec.discarded_trial().is_some() {
+            return Ok(rec);
         }
-        let has_pack = active_pack.is_some_and(|p| !p.trim().is_empty());
-        if !has_pack && enabled_extensions.is_empty() {
+        if active_pack.is_none_or(|p| p.trim().is_empty()) && enabled_extensions.is_empty() {
             return Ok(BootDecision::NormalUnarmed);
         }
-        let record = SentinelRecord {
-            active_pack: active_pack.map(str::to_string),
-            enabled_extensions: enabled_extensions.to_vec(),
-            active_trial: None,
-            armed_at_unix: now_unix(),
-        };
-        write_sentinel(state_dir, &record)?;
+        write_sentinel(
+            state_dir,
+            &SentinelRecord {
+                active_pack: active_pack.map(str::to_owned),
+                enabled_extensions: enabled_extensions.to_vec(),
+                active_trial: None,
+                armed_at_unix: now_unix(),
+            },
+        )?;
         Ok(BootDecision::NormalArmed)
     }
 
-    /// Record an active pack trial directly inside `boot_sentinel.json`
-    /// (preserving any currently armed startup pack/extension metadata).
     pub fn arm_trial(state_dir: &Path, trial_id: &str) -> Result<()> {
-        let trial_id = trial_id.trim();
-        if trial_id.is_empty() {
-            anyhow::bail!("active_trial id must not be empty");
-        }
-        let existing = read_sentinel(state_dir);
-        let record = SentinelRecord {
-            active_pack: existing.as_ref().and_then(|r| r.active_pack.clone()),
-            enabled_extensions: existing.map(|r| r.enabled_extensions).unwrap_or_default(),
-            active_trial: Some(trial_id.to_string()),
-            armed_at_unix: now_unix(),
-        };
-        write_sentinel(state_dir, &record)
+        let trial = trial_id.trim();
+        ensure!(!trial.is_empty(), "active_trial id must not be empty");
+        let ex = read_sentinel(state_dir);
+        write_sentinel(
+            state_dir,
+            &SentinelRecord {
+                active_pack: ex.as_ref().and_then(|r| r.active_pack.clone()),
+                enabled_extensions: ex.map(|r| r.enabled_extensions).unwrap_or_default(),
+                active_trial: Some(trial.to_owned()),
+                armed_at_unix: now_unix(),
+            },
+        )
     }
 
-    /// Clear `active_trial` from `boot_sentinel.json`, removing the file when
-    /// no pre-paint startup sentinel fields remain armed.
     pub fn clear_trial(state_dir: &Path) {
-        let Some(mut record) = read_sentinel(state_dir) else {
+        let Some(mut rec) = read_sentinel(state_dir) else {
             return;
         };
-        if record.active_trial.take().is_none() {
+        if rec.active_trial.take().is_none() {
             return;
         }
-        let has_startup = record
+        if rec
             .active_pack
             .as_deref()
             .is_some_and(|p| !p.trim().is_empty())
-            || !record.enabled_extensions.is_empty();
-        if has_startup {
-            if let Err(e) = write_sentinel(state_dir, &record) {
-                tracing::warn!(
-                    "could not rewrite boot sentinel after clearing active_trial: {e:#}"
-                );
+            || !rec.enabled_extensions.is_empty()
+        {
+            if let Err(e) = write_sentinel(state_dir, &rec) {
+                tracing::warn!("rewrite boot sentinel failed: {e:#}");
             }
         } else {
             remove_sentinel(state_dir);
         }
     }
 
-    /// Strip custom user theme packs when `--safe-mode` or crash auto-recovery is
-    /// active so subsequent settings or OS appearance refreshes do not re-apply them.
     pub fn effective_ui_prefs(
         suppressed: bool,
         mut prefs: irori_settings_schema::settings::UiPrefs,
@@ -202,11 +163,9 @@ impl BootSentinel {
         prefs
     }
 
-    /// Remove the boot sentinel once the first frame finishes rendering,
-    /// preserving `active_trial` if a trial session is currently armed.
     pub fn clear_after_first_frame(state_dir: &Path) {
-        if let Some(record) = read_sentinel(state_dir)
-            && let Some(trial) = record
+        if let Some(r) = read_sentinel(state_dir)
+            && let Some(trial) = r
                 .active_trial
                 .as_deref()
                 .map(str::trim)
@@ -215,11 +174,11 @@ impl BootSentinel {
             let kept = SentinelRecord {
                 active_pack: None,
                 enabled_extensions: Vec::new(),
-                active_trial: Some(trial.to_string()),
-                armed_at_unix: record.armed_at_unix,
+                active_trial: Some(trial.to_owned()),
+                armed_at_unix: r.armed_at_unix,
             };
             if let Err(e) = write_sentinel(state_dir, &kept) {
-                tracing::warn!("could not preserve active_trial in boot sentinel: {e:#}");
+                tracing::warn!("preserve active_trial failed: {e:#}");
             }
             return;
         }
@@ -230,37 +189,26 @@ impl BootSentinel {
 fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_secs())
 }
-
 fn read_sentinel(state_dir: &Path) -> Option<SentinelRecord> {
-    let bytes = std::fs::read(BootSentinel::sentinel_path(state_dir)).ok()?;
-    serde_json::from_slice::<SentinelRecord>(&bytes).ok()
+    serde_json::from_slice(&std::fs::read(BootSentinel::sentinel_path(state_dir)).ok()?).ok()
 }
-
 fn write_sentinel(state_dir: &Path, record: &SentinelRecord) -> Result<()> {
-    std::fs::create_dir_all(state_dir)
-        .with_context(|| format!("create state dir {}", state_dir.display()))?;
-    let bytes = serde_json::to_vec(record)?;
+    std::fs::create_dir_all(state_dir)?;
     let tmp = state_dir.join(".boot_sentinel.json.tmp");
-    std::fs::write(&tmp, &bytes)
-        .with_context(|| format!("write temp boot sentinel {}", tmp.display()))?;
-    let path = BootSentinel::sentinel_path(state_dir);
-    std::fs::rename(&tmp, &path).with_context(|| format!("commit boot sentinel {}", path.display()))
+    std::fs::write(&tmp, serde_json::to_vec(record)?)?;
+    std::fs::rename(&tmp, BootSentinel::sentinel_path(state_dir)).context("commit boot sentinel")
 }
-
 fn remove_sentinel(state_dir: &Path) {
-    let path = BootSentinel::sentinel_path(state_dir);
-    if let Err(e) = std::fs::remove_file(&path)
+    let p = BootSentinel::sentinel_path(state_dir);
+    if let Err(e) = std::fs::remove_file(&p)
         && e.kind() != std::io::ErrorKind::NotFound
     {
-        tracing::warn!("could not clear boot sentinel {}: {e}", path.display());
+        tracing::warn!("clear boot sentinel {} failed: {e}", p.display());
     }
 }
 
-/// Session-scoped coordinator for startup safe-mode recovery and first-window
-/// GPU paint sentinel arming/clearing (including `--minimized` / `start_in_tray`).
 #[derive(Debug)]
 pub struct BootGuard {
     state_dir: PathBuf,
@@ -278,71 +226,53 @@ impl BootGuard {
             discarded_trial: Mutex::new(None),
         }
     }
-
     pub fn state_dir(&self) -> &Path {
         &self.state_dir
     }
-
     pub fn is_suppressed(&self) -> bool {
         self.suppressed.load(Ordering::Acquire)
     }
-
-    /// Trial pack ID recovered and marked for discard on this boot, if any.
     pub fn discarded_trial(&self) -> Option<String> {
         self.discarded_trial.lock().ok().and_then(|g| g.clone())
     }
-
-    /// Consume the discarded trial pack ID once startup cleanup handles it.
     pub fn take_discarded_trial(&self) -> Option<String> {
         self.discarded_trial.lock().ok().and_then(|mut g| g.take())
     }
-
-    /// Record an active pack trial inside `boot_sentinel.json`.
     pub fn arm_trial(&self, trial_id: &str) -> Result<()> {
         BootSentinel::arm_trial(&self.state_dir, trial_id)
     }
-
-    /// Clear `active_trial` from `boot_sentinel.json` on clean discard/promote.
     pub fn clear_trial(&self) {
         BootSentinel::clear_trial(&self.state_dir);
     }
 
-    /// Check `--safe-mode` and any stale crash sentinel without arming yet.
     pub fn begin_startup(&self, safe_mode_flag: bool) -> BootDecision {
-        let decision = BootSentinel::check_recovery(&self.state_dir, safe_mode_flag);
-        if decision.suppress_addons() {
+        let d = BootSentinel::check_recovery(&self.state_dir, safe_mode_flag);
+        if d.suppress_addons() {
             self.suppressed.store(true, Ordering::Release);
         }
-        if let Some(trial) = decision.discarded_trial()
-            && let Ok(mut guard) = self.discarded_trial.lock()
+        if let Some(t) = d.discarded_trial()
+            && let Ok(mut g) = self.discarded_trial.lock()
         {
-            *guard = Some(trial.to_string());
+            *g = Some(t.to_owned());
         }
-        decision
+        d
     }
 
-    /// Run startup recovery policy, suppress `ext_host` when safe mode or crash
-    /// recovery activates, and return the effective `UiPrefs` to apply.
     pub fn begin_startup_prefs(
         &self,
         safe_mode_flag: bool,
         ext_host: &crate::ExtHostManager,
         prefs: irori_settings_schema::settings::UiPrefs,
     ) -> irori_settings_schema::settings::UiPrefs {
-        let decision = self.begin_startup(safe_mode_flag);
-        let suppressed = decision.suppress_addons();
-        if suppressed {
+        let d = self.begin_startup(safe_mode_flag);
+        let sup = d.suppress_addons();
+        if sup {
             ext_host.set_suppressed(true);
-            tracing::warn!(
-                ?decision,
-                "safe recovery mode: packs and extensions suppressed"
-            );
+            tracing::warn!(?d, "safe recovery mode: packs and extensions suppressed");
         }
-        BootSentinel::effective_ui_prefs(suppressed, prefs)
+        BootSentinel::effective_ui_prefs(sup, prefs)
     }
 
-    /// Arm the GPU paint sentinel once when opening the first window of the
-    /// session. Subsequent window opens (e.g. restoring from tray) are no-ops.
     pub fn arm_first_window(
         &self,
         active_pack: Option<&str>,
@@ -359,9 +289,6 @@ impl BootGuard {
         )
     }
 
-    /// Arm the GPU paint sentinel once for the first window using current
-    /// application settings and enabled extensions, returning the state dir to
-    /// clear after the first GPU paint when armed.
     pub fn arm_first_window_for(
         &self,
         app: &irori_settings_schema::AppSettings,
@@ -382,8 +309,6 @@ impl BootGuard {
         }
     }
 
-    /// Clear the armed sentinel once the first GPU frame finishes or during a
-    /// clean shutdown (preserving any untouched stale sentinel under `--safe-mode`).
     pub fn clear_after_first_frame(&self) {
         if !self.is_suppressed() {
             BootSentinel::clear_after_first_frame(&self.state_dir);

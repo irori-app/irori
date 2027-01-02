@@ -1,5 +1,4 @@
-//! `artwork.search` extension hook dispatch with strict `https://` + host
-//! allowlist validation.
+//! `artwork.search` extension hook dispatch with strict `https://` + host allowlist validation.
 
 use std::collections::HashSet;
 use std::time::Duration;
@@ -14,10 +13,7 @@ use crate::host_api::http::validate_mediated_url;
 
 use super::{ArtworkSearchRequest, ExtensionArtworkHit};
 
-/// Per-extension deadline for `artwork.search` hook invocations.
 pub const ARTWORK_SEARCH_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Hard cap on validated artwork hits accepted from a single extension.
 pub const MAX_ARTWORK_HITS_PER_EXTENSION: usize = 24;
 const MAX_RAW_HITS_INSPECTED: usize = 128;
 const MAX_ARTWORK_URL_CHARS: usize = 2_048;
@@ -43,8 +39,6 @@ enum RawArtworkPayload {
     WrappedItems { items: Vec<RawArtworkHit> },
 }
 
-/// Normalize a canonical artwork slot (`cover`, `wide`, `background`, `logo`,
-/// `icon`, `square`), rejecting any unrecognized value.
 pub fn normalize_artwork_slot(raw: &str) -> Option<&'static str> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "cover" => Some("cover"),
@@ -58,11 +52,6 @@ pub fn normalize_artwork_slot(raw: &str) -> Option<&'static str> {
 }
 
 impl ExtHostManager {
-    /// Query enabled extensions implementing `artwork.search` for `req`.
-    ///
-    /// Returns immediately with zero worker spawns when extensions are
-    /// suppressed, offline mode is active, `cancel` is triggered, or no
-    /// enabled extension declares granted `permissions.hosts`.
     pub async fn search_artwork(
         &self,
         req: &ArtworkSearchRequest,
@@ -73,8 +62,6 @@ impl ExtHostManager {
             .await
     }
 
-    /// Convenience wrapper constructing [`ArtworkSearchRequest`] from primitive
-    /// fields for callers without a direct `irori-extensions` import.
     pub async fn search_artwork_for(
         &self,
         runner: &str,
@@ -109,7 +96,7 @@ impl ExtHostManager {
         }
         let requested_slot = match req.slot.as_deref() {
             Some(raw) => match normalize_artwork_slot(raw) {
-                Some(norm) => Some(norm),
+                Some(n) => Some(n),
                 None => return Vec::new(),
             },
             None => None,
@@ -119,21 +106,21 @@ impl ExtHostManager {
             .fetch(
                 self,
                 || {
-                    let mut payload = serde_json::to_value(req)?;
+                    let mut p = serde_json::to_value(req)?;
                     if let Some(slot) = requested_slot {
-                        payload["slot"] = Value::from(slot);
+                        p["slot"] = Value::from(slot);
                     }
-                    Ok(payload)
+                    Ok(p)
                 },
                 timeout.min(ARTWORK_SEARCH_TIMEOUT),
                 cancel,
-                |manifest, value| {
+                |m, v| {
                     sanitize_artwork_hits(
-                        &manifest.id,
-                        &manifest.permissions.hosts,
+                        &m.id,
+                        &m.permissions.hosts,
                         offline_mode,
                         requested_slot,
-                        value,
+                        v,
                     )
                 },
             )
@@ -141,7 +128,6 @@ impl ExtHostManager {
     }
 }
 
-/// Strictly validate and bound every artwork hit returned by an extension.
 pub(crate) fn sanitize_artwork_hits(
     ext_id: &str,
     allowed_hosts: &[String],
@@ -153,18 +139,18 @@ pub(crate) fn sanitize_artwork_hits(
         return Vec::new();
     }
     let raw_hits = match serde_json::from_value::<RawArtworkPayload>(value) {
-        Ok(RawArtworkPayload::List(hits))
-        | Ok(RawArtworkPayload::WrappedHits { hits })
-        | Ok(RawArtworkPayload::WrappedItems { items: hits }) => hits,
+        Ok(RawArtworkPayload::List(h))
+        | Ok(RawArtworkPayload::WrappedHits { hits: h })
+        | Ok(RawArtworkPayload::WrappedItems { items: h }) => h,
         Err(err) => {
             tracing::warn!(ext_id, "ignoring malformed artwork.search payload: {err}");
             return Vec::new();
         }
     };
-
-    let mut out = Vec::with_capacity(raw_hits.len().min(MAX_ARTWORK_HITS_PER_EXTENSION));
-    let mut seen = HashSet::new();
-
+    let (mut out, mut seen) = (
+        Vec::with_capacity(raw_hits.len().min(MAX_ARTWORK_HITS_PER_EXTENSION)),
+        HashSet::new(),
+    );
     for hit in raw_hits.into_iter().take(MAX_RAW_HITS_INSPECTED) {
         if out.len() >= MAX_ARTWORK_HITS_PER_EXTENSION {
             break;
@@ -172,35 +158,25 @@ pub(crate) fn sanitize_artwork_hits(
         let Some(slot) = normalize_artwork_slot(&hit.slot) else {
             continue;
         };
-        if requested_slot.is_some_and(|want| want != slot) {
+        if requested_slot.is_some_and(|w| w != slot) {
             continue;
         }
-        let Some(validated_url) = validate_artwork_url(allowed_hosts, offline_mode, &hit.url)
-        else {
+        let Some(url) = validate_artwork_url(allowed_hosts, offline_mode, &hit.url) else {
             continue;
         };
-        if !seen.insert((slot, validated_url.clone())) {
-            continue;
+        if seen.insert((slot, url.clone())) {
+            out.push(ExtensionArtworkHit {
+                ext_id: ext_id.to_owned(),
+                slot: slot.to_owned(),
+                url,
+                width: hit.width.filter(|&n| n > 0 && n <= MAX_ARTWORK_DIMENSION),
+                height: hit.height.filter(|&n| n > 0 && n <= MAX_ARTWORK_DIMENSION),
+            });
         }
-        out.push(ExtensionArtworkHit {
-            ext_id: ext_id.to_owned(),
-            slot: slot.to_owned(),
-            url: validated_url,
-            width: sanitize_dimension(hit.width),
-            height: sanitize_dimension(hit.height),
-        });
     }
     out
 }
 
-fn sanitize_dimension(dim: Option<u32>) -> Option<u32> {
-    dim.filter(|&n| n > 0 && n <= MAX_ARTWORK_DIMENSION)
-}
-
-/// Strictly validate an extension artwork URL:
-/// - `https://` scheme only (rejects `file://`, `http://`, `data:`, `javascript:`, etc.)
-/// - explicit globally routable host (rejects loopback/RFC1918/link-local/ULA IPs and `localhost`)
-/// - exact host/port match against the extension's granted `permissions.hosts` allowlist.
 pub(crate) fn validate_artwork_url(
     allowed_hosts: &[String],
     offline_mode: bool,

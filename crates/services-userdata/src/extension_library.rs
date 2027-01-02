@@ -1,14 +1,11 @@
-//! Local projections and mutations for mediated extension calls. Only
-//! scope-approved game data may cross the worker boundary. All methods here
-//! run on the blocking pool.
+//! Local projections and mutations for mediated extension calls.
 
 use crate::{LibrarySnapshot, UserData, UserDataService};
 use anyhow::{Context as _, Result, bail, ensure};
-use irori_core::{GameId, GameInfo, Runner};
+use irori_core::{GameId, GameInfo};
 use irori_file_achievements::index::Unlock;
 use serde::Deserialize;
-use serde_json::{Value, json};
-use std::sync::Arc;
+use serde_json::{Map, Value, json};
 
 pub(crate) mod batch_undo;
 pub mod bridge;
@@ -22,57 +19,47 @@ pub(crate) mod structure;
 pub use history::{history_page, merge_history};
 pub use live_achievements::get_set as achievement_set_view;
 
+pub(crate) const R_GAMES: u16 = 1;
+pub(crate) const R_PLAYTIME: u16 = 2;
+pub(crate) const R_ACTIVITY: u16 = 4;
+pub(crate) const R_ART: u16 = 8;
+pub(crate) const R_NOTES: u16 = 16;
+pub(crate) const R_PATHS: u16 = 32;
+pub(crate) const R_HIDDEN: u16 = 64;
+
+pub(crate) const W_STATUS: u16 = 1;
+pub(crate) const W_CATS: u16 = 2;
+pub(crate) const W_STRUCT: u16 = 4;
+pub(crate) const W_META: u16 = 8;
+pub(crate) const W_FAV: u16 = 16;
+pub(crate) const W_RATING: u16 = 32;
+pub(crate) const W_NOTES: u16 = 64;
+pub(crate) const W_ACH: u16 = 128;
+pub(crate) const W_UNLOCKS: u16 = 256;
+pub(crate) const W_PLAYTIME: u16 = 512;
+pub(crate) const W_HIDDEN: u16 = 1024;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ExtensionScopes {
-    pub read_games: bool,
-    pub read_playtime: bool,
-    pub read_activity: bool,
-    pub read_art: bool,
-    pub read_notes: bool,
-    pub read_paths: bool,
-    pub read_hidden: bool,
-    pub write_status: bool,
-    pub write_categories: bool,
-    pub write_structure: bool,
-    pub write_metadata: bool,
-    pub write_favourite: bool,
-    pub write_rating: bool,
-    pub write_notes: bool,
-    pub write_achievements: bool,
-    pub write_unlocks: bool,
-    pub write_playtime: bool,
-    pub write_hidden: bool,
+    pub r: u16,
+    pub w: u16,
 }
 
 impl ExtensionScopes {
     pub fn legacy_default() -> Self {
         Self {
-            read_games: true,
-            read_playtime: true,
-            ..Default::default()
+            r: R_GAMES | R_PLAYTIME,
+            w: 0,
         }
     }
     pub fn from_bits(r: u16, w: u16) -> Self {
-        Self {
-            read_games: r & 1 != 0,
-            read_playtime: r & 2 != 0,
-            read_activity: r & 4 != 0,
-            read_art: r & 8 != 0,
-            read_notes: r & 16 != 0,
-            read_paths: r & 32 != 0,
-            read_hidden: r & 64 != 0,
-            write_status: w & 1 != 0,
-            write_categories: w & 2 != 0,
-            write_structure: w & 4 != 0,
-            write_metadata: w & 8 != 0,
-            write_favourite: w & 16 != 0,
-            write_rating: w & 32 != 0,
-            write_notes: w & 64 != 0,
-            write_achievements: w & 128 != 0,
-            write_unlocks: w & 256 != 0,
-            write_playtime: w & 512 != 0,
-            write_hidden: w & 1024 != 0,
-        }
+        Self { r, w }
+    }
+    pub fn has_r(self, bit: u16) -> bool {
+        self.r & bit != 0
+    }
+    pub fn has_w(self, bit: u16) -> bool {
+        self.w & bit != 0
     }
 }
 
@@ -99,7 +86,7 @@ pub enum Operation {
 
 pub(crate) struct ScopedRequest<'a> {
     pub source: &'a str,
-    pub scopes: &'a ExtensionScopes,
+    pub scopes: ExtensionScopes,
     pub method: &'a str,
     pub params: Value,
     pub hash: fn(&[u8]) -> String,
@@ -117,14 +104,13 @@ pub fn execute(
     running: impl FnOnce(&GameId) -> bool,
 ) -> Result<Operation> {
     let cell = std::cell::RefCell::new(Some(running));
-    let scopes = ExtensionScopes::legacy_default();
     let check = |id: &GameId| cell.borrow_mut().take().is_some_and(|f| f(id));
     execute_scoped(
         userdata,
         lib,
         ScopedRequest {
             source,
-            scopes: &scopes,
+            scopes: ExtensionScopes::legacy_default(),
             method,
             params,
             hash,
@@ -167,20 +153,13 @@ pub(crate) fn execute_scoped(
             return reply(json!({"items": items, "total": total}));
         }
         "host.library.query" => {
-            ensure!(scopes.read_games, "missing library.read.games");
+            ensure!(scopes.has_r(R_GAMES), "missing library.read.games");
             return reply(query::query(lib, &user, scopes, params)?);
         }
         "host.library.selected" => {
             let keys: Vec<String> = selected_keys
                 .iter()
-                .filter(|k| {
-                    batch_undo::parse_game_id(k)
-                        .ok()
-                        .and_then(|id| lib.entry_of(&id))
-                        .is_some_and(|g| {
-                            query::visible_with_scopes(g, &user, scopes, lib.hidden_locked)
-                        })
-                })
+                .filter(|k| query::resolve_visible_game(lib, &user, k, scopes).is_ok())
                 .cloned()
                 .collect();
             return reply(json!({ "keys": keys }));
@@ -195,47 +174,40 @@ pub(crate) fn execute_scoped(
         "host.library.undo_list" => {
             return reply(json!({ "entries": batch_undo::ExtensionUndoLedger::list(source)? }));
         }
-        "host.categories.create" => {
-            ensure!(scopes.write_structure, "missing library.write.structure");
-            return reply(structure::create_category(ud, source, params)?);
-        }
-        "host.categories.rename" => {
-            ensure!(scopes.write_structure, "missing library.write.structure");
-            return reply(structure::rename_category(ud, source, params)?);
-        }
-        "host.categories.delete" => {
-            ensure!(scopes.write_structure, "missing library.write.structure");
-            return reply(structure::delete_category(ud, source, params)?);
+        "host.categories.create"
+        | "host.categories.rename"
+        | "host.categories.delete"
+        | "host.smart_categories.create"
+        | "host.smart_categories.delete"
+        | "host.statuses.create" => {
+            ensure!(scopes.has_w(W_STRUCT), "missing library.write.structure");
+            return reply(match method {
+                "host.categories.create" => structure::create_category(ud, source, params)?,
+                "host.categories.rename" => structure::rename_category(ud, source, params)?,
+                "host.categories.delete" => structure::delete_category(ud, source, params)?,
+                "host.smart_categories.create" => {
+                    structure::create_smart_category(ud, source, params)?
+                }
+                "host.smart_categories.delete" => {
+                    structure::delete_smart_category(ud, source, params)?
+                }
+                _ => structure::create_status(source, params)?,
+            });
         }
         "host.smart_categories.list" => return reply(structure::list_smart_categories(ud)),
-        "host.smart_categories.create" => {
-            ensure!(scopes.write_structure, "missing library.write.structure");
-            return reply(structure::create_smart_category(ud, source, params)?);
-        }
-        "host.smart_categories.delete" => {
-            ensure!(scopes.write_structure, "missing library.write.structure");
-            return reply(structure::delete_smart_category(ud, source, params)?);
-        }
         "host.statuses.list" => return reply(structure::list_statuses()?),
-        "host.statuses.create" => {
-            ensure!(scopes.write_structure, "missing library.write.structure");
-            return reply(structure::create_status(source, params)?);
-        }
         "host.sessions.add_batch" => {
-            ensure!(scopes.write_playtime, "missing library.write.playtime");
+            ensure!(scopes.has_w(W_PLAYTIME), "missing library.write.playtime");
             return reply(structure::add_sessions_batch(
                 ud, lib, source, scopes, params, hash, running,
             )?);
         }
         "host.achievements.set_set" => {
-            ensure!(
-                scopes.write_achievements,
-                "missing library.write.achievements"
-            );
+            ensure!(scopes.has_w(W_ACH), "missing library.write.achievements");
             return reply(live_achievements::set_set(ud, lib, source, scopes, params)?);
         }
         "host.achievements.update_live" => {
-            ensure!(scopes.write_unlocks, "missing library.write.unlocks");
+            ensure!(scopes.has_w(W_UNLOCKS), "missing library.write.unlocks");
             let o = live_achievements::update_live(ud, lib, source, scopes, params)?;
             return Ok(Operation::LiveUnlock(
                 o.id,
@@ -247,30 +219,15 @@ pub(crate) fn execute_scoped(
         }
         _ => {}
     }
-
     let key = params["key"].as_str().context("game required")?;
-    let (runner, app) = key.split_once(':').context("game required")?;
-    let id = GameId::new(Runner::from_id(runner).context("invalid game")?, app);
-    let game = lib
-        .entry_of(&id)
-        .filter(|g| {
-            g.key_str().as_str() == key
-                && query::visible_with_scopes(g, &user, scopes, lib.hidden_locked)
-        })
-        .context("unavailable game")?;
-
+    let (id, game) = query::resolve_visible_game(lib, &user, key, scopes)?;
     let val = match method {
         "host.library.get" => {
             ensure!(
                 params.as_object().is_some_and(|a| a.len() == 1),
                 "unexpected parameter"
             );
-            if scopes.read_activity
-                || scopes.read_art
-                || scopes.read_notes
-                || scopes.read_paths
-                || scopes.read_hidden
-            {
+            if scopes.r & (R_ACTIVITY | R_ART | R_NOTES | R_PATHS | R_HIDDEN) != 0 {
                 query::project_scoped(game, &user, scopes, lib.hidden_locked)
             } else {
                 project(game, &user)
@@ -301,13 +258,12 @@ pub(crate) fn execute_scoped(
             });
         }
         "host.achievements.get_set" => {
-            let source = params
-                .get("source")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
             return Ok(Operation::AchievementSet {
                 key: id.key(),
-                source,
+                source: params
+                    .get("source")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
             });
         }
         "host.achievements.import" => {
@@ -316,81 +272,34 @@ pub(crate) fn execute_scoped(
         }
         _ => bail!("unsupported operation"),
     };
-    reply(val)
+    Ok(Operation::Reply(val))
 }
 
+pub(super) fn strict_obj<'a>(v: &'a Value, allowed: &[&str]) -> Result<&'a Map<String, Value>> {
+    let m = v.as_object().context("expected object")?;
+    ensure!(
+        m.keys().all(|k| allowed.contains(&k.as_str())),
+        "unexpected parameter"
+    );
+    Ok(m)
+}
+pub(super) fn req_str<'a>(m: &'a Map<String, Value>, k: &str) -> Result<&'a str> {
+    m.get(k)
+        .and_then(Value::as_str)
+        .with_context(|| format!("missing '{k}'"))
+}
 pub(super) fn safe_key(key: &str) -> bool {
     !key.is_empty()
         && key.len() <= 256
         && !key.contains(['/', '\\', '?', '#', '@'])
         && !key.chars().any(char::is_control)
 }
-
 pub(super) fn visible(game: &GameInfo, user: &UserData) -> bool {
     !game.is_dlc
         && safe_key(&game.app_name)
         && !user.hidden.contains(game.key_str().as_str())
         && !user.removed.contains_key(game.key_str().as_str())
 }
-
-pub(crate) enum LaunchCommand {
-    Start {
-        id: GameId,
-        key: String,
-    },
-    Stop {
-        id: GameId,
-        key: String,
-    },
-    Confirm {
-        id: GameId,
-        key: String,
-        action: &'static str,
-    },
-}
-
-pub(crate) fn parse_launch_command(
-    method: &str,
-    params: &Value,
-    lib: &LibrarySnapshot,
-    user: &UserData,
-    can_hidden: bool,
-) -> Result<LaunchCommand> {
-    let key = params["key"]
-        .as_str()
-        .context("game key required")?
-        .to_owned();
-    let id = parse_visible_key(&key, lib, user, can_hidden)?;
-    match method {
-        "host.launch.start" => Ok(LaunchCommand::Start { id, key }),
-        "host.launch.stop" => Ok(LaunchCommand::Stop { id, key }),
-        "host.launch.install" => Ok(LaunchCommand::Confirm {
-            id,
-            key,
-            action: "install",
-        }),
-        "host.launch.uninstall" => Ok(LaunchCommand::Confirm {
-            id,
-            key,
-            action: "uninstall",
-        }),
-        _ => bail!("unsupported launch operation"),
-    }
-}
-
-pub(crate) fn running_sessions_json<'a>(
-    sessions: impl Iterator<Item = (&'a GameId, u64)>,
-    lib: &LibrarySnapshot,
-    user: &UserData,
-    can_hidden: bool,
-) -> Value {
-    let running: Vec<Value> = sessions
-        .filter(|(id, _)| downloads::shareable_with_hidden(id, lib, user, can_hidden))
-        .map(|(id, elapsed)| json!({ "key": id.key(), "elapsed_secs": elapsed }))
-        .collect();
-    json!({ "running": running })
-}
-
 pub fn parse_visible_key(
     key: &str,
     lib: &LibrarySnapshot,

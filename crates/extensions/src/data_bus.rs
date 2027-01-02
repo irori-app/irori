@@ -1,7 +1,4 @@
-//! Zero-wake [`PublishedDataStore`] for extension-published global and per-game
-//! data (`host.data.{set,set_game,set_many,publish_list,read}`), with optional
-//! `sync: true` atomic disk persistence and `expose: true` + `semver::VersionReq`
-//! inter-extension reads.
+//! Zero-wake [`PublishedDataStore`] for extension-published global and per-game data.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -27,17 +24,13 @@ pub const MAX_SET_MANY_VALUES: usize = 20_000;
 pub const MAX_GAME_KEY_LEN: usize = 256;
 pub const MAX_READ_GAME_KEYS: usize = 500;
 
-pub(crate) fn permits_peer_spec(
-    specs: &[String],
-    target_id: &str,
-    target_version: Option<&str>,
-) -> bool {
+pub(crate) fn permits_peer_spec(specs: &[String], target: &str, ver: Option<&str>) -> bool {
     specs.iter().any(|raw| {
         let (id, req) = raw
             .split_once('@')
             .map_or((raw.as_str(), None), |(i, r)| (i, Some(r)));
-        id == target_id
-            && match (req, target_version) {
+        id == target
+            && match (req, ver) {
                 (None, _) => true,
                 (Some(r), Some(v)) => version_matches_req(v, r),
                 (Some(_), None) => false,
@@ -49,19 +42,18 @@ pub(crate) fn version_matches_req(version: &str, req_str: &str) -> bool {
     let Ok(ver) = semver::Version::parse(version) else {
         return false;
     };
-    let normalized = if req_str.bytes().all(|b| b.is_ascii_digit()) {
+    let norm = if req_str.bytes().all(|b| b.is_ascii_digit()) {
         format!("^{req_str}.0.0")
     } else {
         req_str.to_owned()
     };
-    semver::VersionReq::parse(&normalized).is_ok_and(|req| req.matches(&ver))
+    semver::VersionReq::parse(&norm).is_ok_and(|req| req.matches(&ver))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct PersistedExtData {
-    #[serde(default)]
     global: BTreeMap<String, Value>,
-    #[serde(default)]
     game: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
@@ -84,7 +76,6 @@ pub struct PublishedDataChange {
 
 pub type DataChangeCallback = Arc<dyn Fn(PublishedDataChange) + Send + Sync>;
 
-/// In-memory + optional atomic-disk published data store for O(1) zero-wake reads.
 pub struct PublishedDataStore {
     layout: Arc<ExtensionStorageLayout>,
     buckets: RwLock<BTreeMap<String, ExtBucket>>,
@@ -96,24 +87,20 @@ impl PublishedDataStore {
     pub fn new(layout: Arc<ExtensionStorageLayout>) -> Self {
         Self {
             layout,
-            buckets: RwLock::new(BTreeMap::new()),
+            buckets: RwLock::default(),
             epoch: AtomicU64::new(0),
-            on_change: RwLock::new(None),
+            on_change: RwLock::default(),
         }
     }
-
     pub fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::Acquire)
     }
-
     pub fn set_on_change(&self, cb: DataChangeCallback) {
         *self.on_change.write() = Some(cb);
     }
-
     pub fn version_of(&self, ext_id: &str) -> Option<String> {
         self.buckets.read().get(ext_id)?.version.clone()
     }
-
     fn sync_path(&self, ext_id: &str) -> PathBuf {
         self.layout
             .extensions_config_dir()
@@ -121,12 +108,11 @@ impl PublishedDataStore {
             .join("published_data.json")
     }
 
-    /// Register declared specs and manifest version for `ext_id`, hydrating persisted `sync: true` keys.
     pub fn register_specs(&self, ext_id: &str, version: &str, specs: &[PublishedDataKeySpec]) {
         let mut buckets = self.buckets.write();
-        let bucket = buckets.entry(ext_id.to_owned()).or_default();
-        bucket.version = Some(version.to_owned());
-        bucket.specs = specs.iter().map(|s| (s.key.clone(), s.clone())).collect();
+        let b = buckets.entry(ext_id.to_owned()).or_default();
+        b.version = Some(version.to_owned());
+        b.specs = specs.iter().map(|s| (s.key.clone(), s.clone())).collect();
         if !specs.iter().any(|s| s.sync) {
             return;
         }
@@ -134,33 +120,28 @@ impl PublishedDataStore {
             return;
         };
         for (k, v) in saved.global {
-            if let Some(spec) = bucket.specs.get(&k)
-                && spec.sync
-                && spec.scope == DataScope::Global
-                && spec.validate_value(&v).is_ok()
-            {
-                bucket.global.insert(k, v);
+            if b.specs.get(&k).is_some_and(|s| {
+                s.sync && s.scope == DataScope::Global && s.validate_value(&v).is_ok()
+            }) {
+                b.global.insert(k, v);
             }
         }
         for (k, map) in saved.game {
-            let Some(spec) = bucket.specs.get(&k).cloned() else {
+            let Some(spec) = b
+                .specs
+                .get(&k)
+                .filter(|s| s.sync && s.scope == DataScope::Game)
+                .cloned()
+            else {
                 continue;
             };
-            if !spec.sync || spec.scope != DataScope::Game {
-                continue;
-            }
             for (gk, v) in map {
                 if valid_game_key(&gk)
                     && spec.validate_value(&v).is_ok()
-                    && bucket.total_game_values < MAX_GAME_VALUES_PER_EXT
-                    && bucket
-                        .game
-                        .entry(k.clone())
-                        .or_default()
-                        .insert(gk, v)
-                        .is_none()
+                    && let Err(e) = apply_game_entry(b, &k, &gk, v)
                 {
-                    bucket.total_game_values += 1;
+                    tracing::debug!(ext_id, "skip restored data entry: {e:#}");
+                    break;
                 }
             }
         }
@@ -169,7 +150,6 @@ impl PublishedDataStore {
     pub fn read_global(&self, ext_id: &str, key: &str) -> Option<Value> {
         self.buckets.read().get(ext_id)?.global.get(key).cloned()
     }
-
     pub fn read_game(&self, ext_id: &str, key: &str, game_key: &str) -> Option<Value> {
         self.buckets
             .read()
@@ -179,7 +159,6 @@ impl PublishedDataStore {
             .get(game_key)
             .cloned()
     }
-
     pub fn read_game_map(&self, ext_id: &str, key: &str) -> BTreeMap<String, Value> {
         self.buckets
             .read()
@@ -198,11 +177,13 @@ impl PublishedDataStore {
     ) -> Result<bool> {
         let spec = find_spec(specs, key, DataScope::Global)?;
         spec.validate_value(&value)?;
-        let (changed, to_persist, ver) = {
+        let (changed, persist, ver) = {
             let mut buckets = self.buckets.write();
             let b = buckets.entry(ext_id.to_owned()).or_default();
-            ensure_specs_loaded(b, specs);
-            let changed = if value.is_null() {
+            if b.specs.is_empty() {
+                b.specs = specs.iter().map(|s| (s.key.clone(), s.clone())).collect();
+            }
+            let ch = if value.is_null() {
                 b.global.remove(key).is_some()
             } else if b.global.get(key) == Some(&value) {
                 false
@@ -210,11 +191,14 @@ impl PublishedDataStore {
                 b.global.insert(key.to_owned(), value);
                 true
             };
-            let persist = (changed && spec.sync).then(|| extract_sync_snapshot(b));
-            (changed, persist, b.version.clone())
+            (
+                ch,
+                (ch && spec.sync).then(|| extract_sync_snapshot(b)),
+                b.version.clone(),
+            )
         };
         if changed {
-            self.finish_mutation(ext_id, ver, vec![key.to_owned()], Vec::new(), to_persist)?;
+            self.finish_mutation(ext_id, ver, vec![key.to_owned()], Vec::new(), persist)?;
         }
         Ok(changed)
     }
@@ -226,14 +210,10 @@ impl PublishedDataStore {
         key: &str,
         items: Vec<Value>,
     ) -> Result<bool> {
+        ensure!(items.len() <= MAX_GAME_LIST_LEN, "publish_list exceeds cap");
         ensure!(
-            items.len() <= MAX_GAME_LIST_LEN,
-            "publish_list exceeds {MAX_GAME_LIST_LEN} items"
-        );
-        let spec = find_spec(specs, key, DataScope::Global)?;
-        ensure!(
-            spec.value_type == DataValueType::List,
-            "data key '{key}' is not declared with type 'list'"
+            find_spec(specs, key, DataScope::Global)?.value_type == DataValueType::List,
+            "key '{key}' is not list"
         );
         self.set_global(ext_id, specs, key, Value::Array(items))
     }
@@ -246,27 +226,13 @@ impl PublishedDataStore {
         game_key: &str,
         value: Value,
     ) -> Result<bool> {
-        ensure!(valid_game_key(game_key), "invalid game key");
-        let spec = find_spec(specs, key, DataScope::Game)?;
-        spec.validate_value(&value)?;
-        let (changed, to_persist, ver) = {
-            let mut buckets = self.buckets.write();
-            let b = buckets.entry(ext_id.to_owned()).or_default();
-            ensure_specs_loaded(b, specs);
-            let changed = apply_game_entry(b, key, game_key, value)?;
-            let persist = (changed && spec.sync).then(|| extract_sync_snapshot(b));
-            (changed, persist, b.version.clone())
-        };
-        if changed {
-            self.finish_mutation(
-                ext_id,
-                ver,
-                vec![key.to_owned()],
-                vec![game_key.to_owned()],
-                to_persist,
-            )?;
-        }
-        Ok(changed)
+        Ok(self.set_games_batch(
+            ext_id,
+            specs,
+            key,
+            BTreeMap::from([(game_key.to_owned(), value)]),
+            false,
+        )? > 0)
     }
 
     pub fn set_games_batch(
@@ -279,49 +245,46 @@ impl PublishedDataStore {
     ) -> Result<usize> {
         ensure!(
             entries.len() <= MAX_SET_MANY_VALUES,
-            "set_many exceeds {MAX_SET_MANY_VALUES} entries"
+            "set_many exceeds limit"
         );
         let spec = find_spec(specs, key, DataScope::Game)?;
         for (gk, val) in &entries {
             ensure!(valid_game_key(gk), "invalid game key '{gk}'");
             spec.validate_value(val)?;
         }
-        let (changed_games, to_persist, ver) = {
+        let (changed_games, persist, ver) = {
             let mut buckets = self.buckets.write();
             let b = buckets.entry(ext_id.to_owned()).or_default();
-            ensure_specs_loaded(b, specs);
-            let existing_key_count = b.game.get(key).map_or(0, BTreeMap::len);
-            let non_null_incoming = entries.values().filter(|v| !v.is_null()).count();
+            if b.specs.is_empty() {
+                b.specs = specs.iter().map(|s| (s.key.clone(), s.clone())).collect();
+            }
+            let ex = b.game.get(key);
             let projected = if replace {
                 b.total_game_values
-                    .saturating_sub(existing_key_count)
-                    .saturating_add(non_null_incoming)
+                    .saturating_sub(ex.map_or(0, BTreeMap::len))
+                    .saturating_add(entries.values().filter(|v| !v.is_null()).count())
             } else {
-                let existing = b.game.get(key);
-                let net_adds = entries
-                    .iter()
-                    .filter(|(gk, v)| !v.is_null() && existing.is_none_or(|m| !m.contains_key(*gk)))
-                    .count();
-                b.total_game_values.saturating_add(net_adds)
+                b.total_game_values.saturating_add(
+                    entries
+                        .iter()
+                        .filter(|(gk, v)| !v.is_null() && ex.is_none_or(|m| !m.contains_key(*gk)))
+                        .count(),
+                )
             };
             ensure!(
                 projected <= MAX_GAME_VALUES_PER_EXT,
-                "extension game data cap ({MAX_GAME_VALUES_PER_EXT}) exceeded"
+                "game data cap exceeded"
             );
-
             let mut changed = Vec::new();
             if replace && let Some(prev) = b.game.get_mut(key) {
-                let stale: Vec<String> = prev
-                    .keys()
-                    .filter(|k| !entries.contains_key(*k))
-                    .cloned()
-                    .collect();
-                for gk in stale {
-                    if prev.remove(&gk).is_some() {
+                prev.retain(|gk, _| {
+                    let keep = entries.contains_key(gk);
+                    if !keep {
                         b.total_game_values = b.total_game_values.saturating_sub(1);
-                        changed.push(gk);
+                        changed.push(gk.clone());
                     }
-                }
+                    keep
+                });
             }
             for (gk, val) in entries {
                 if apply_game_entry(b, key, &gk, val)? {
@@ -333,7 +296,7 @@ impl PublishedDataStore {
         };
         let count = changed_games.len();
         if count > 0 {
-            self.finish_mutation(ext_id, ver, vec![key.to_owned()], changed_games, to_persist)?;
+            self.finish_mutation(ext_id, ver, vec![key.to_owned()], changed_games, persist)?;
         }
         Ok(count)
     }
@@ -352,38 +315,30 @@ impl PublishedDataStore {
         let Some(spec) = b.specs.get(key) else {
             return Ok(Value::Null);
         };
-        ensure!(
-            spec.expose,
-            "data key '{key}' is not exposed by '{target_ext}'"
-        );
-        match spec.scope {
-            DataScope::Global => Ok(b.global.get(key).cloned().unwrap_or(Value::Null)),
-            DataScope::Game => {
-                let map = b.game.get(key);
-                if let Some(gk) = game_key {
-                    return Ok(map.and_then(|m| m.get(gk)).cloned().unwrap_or(Value::Null));
-                }
-                let mut out = serde_json::Map::new();
-                if let Some(keys) = game_keys {
-                    ensure!(
-                        keys.len() <= MAX_READ_GAME_KEYS,
-                        "host.data.read accepts at most {MAX_READ_GAME_KEYS} games"
-                    );
-                    if let Some(m) = map {
-                        for gk in keys {
-                            if let Some(val) = m.get(gk) {
-                                out.insert(gk.clone(), val.clone());
-                            }
-                        }
-                    }
-                } else if let Some(m) = map {
-                    for (gk, val) in m.iter().take(MAX_READ_GAME_KEYS) {
-                        out.insert(gk.clone(), val.clone());
+        ensure!(spec.expose, "data key '{key}' is not exposed");
+        if spec.scope == DataScope::Global {
+            return Ok(b.global.get(key).cloned().unwrap_or(Value::Null));
+        }
+        let map = b.game.get(key);
+        if let Some(gk) = game_key {
+            return Ok(map.and_then(|m| m.get(gk)).cloned().unwrap_or(Value::Null));
+        }
+        let mut out = serde_json::Map::new();
+        if let Some(keys) = game_keys {
+            ensure!(keys.len() <= MAX_READ_GAME_KEYS, "read exceeds game cap");
+            if let Some(m) = map {
+                for gk in keys {
+                    if let Some(v) = m.get(gk) {
+                        out.insert(gk.clone(), v.clone());
                     }
                 }
-                Ok(Value::Object(out))
+            }
+        } else if let Some(m) = map {
+            for (gk, v) in m.iter().take(MAX_READ_GAME_KEYS) {
+                out.insert(gk.clone(), v.clone());
             }
         }
+        Ok(Value::Object(out))
     }
 
     pub fn clear_extension(&self, ext_id: &str, remove_disk: bool) {
@@ -391,11 +346,11 @@ impl PublishedDataStore {
             self.epoch.fetch_add(1, Ordering::AcqRel);
         }
         if remove_disk {
-            let path = self.sync_path(ext_id);
-            if path.is_file()
-                && let Err(err) = std::fs::remove_file(&path)
+            let p = self.sync_path(ext_id);
+            if p.is_file()
+                && let Err(e) = std::fs::remove_file(&p)
             {
-                tracing::warn!(ext_id, path = %path.display(), "failed removing published_data.json: {err}");
+                tracing::warn!(ext_id, "remove published_data.json failed: {e}");
             }
         }
     }
@@ -408,10 +363,8 @@ impl PublishedDataStore {
         game_keys: Vec<String>,
         to_persist: Option<PersistedExtData>,
     ) -> Result<()> {
-        if let Some(snapshot) = to_persist {
-            let path = self.sync_path(ext_id);
-            json_store::write(&path, &snapshot)
-                .with_context(|| format!("persist {}", path.display()))?;
+        if let Some(snap) = to_persist {
+            json_store::write(&self.sync_path(ext_id), &snap)?;
         }
         self.epoch.fetch_add(1, Ordering::AcqRel);
         if let Some(cb) = self.on_change.read().clone() {
@@ -434,32 +387,26 @@ fn find_spec<'a>(
     let spec = specs
         .iter()
         .find(|s| s.key == key)
-        .with_context(|| format!("undeclared data key '{key}'"))?;
-    ensure!(spec.scope == scope, "data key '{key}' has wrong scope");
+        .with_context(|| format!("undeclared key '{key}'"))?;
+    ensure!(spec.scope == scope, "wrong scope for '{key}'");
     Ok(spec)
-}
-
-fn ensure_specs_loaded(b: &mut ExtBucket, specs: &[PublishedDataKeySpec]) {
-    if b.specs.is_empty() {
-        b.specs = specs.iter().map(|s| (s.key.clone(), s.clone())).collect();
-    }
 }
 
 fn apply_game_entry(b: &mut ExtBucket, key: &str, game_key: &str, value: Value) -> Result<bool> {
     if value.is_null() {
-        let removed = b
+        let rm = b
             .game
             .get_mut(key)
             .is_some_and(|m| m.remove(game_key).is_some());
-        if removed {
+        if rm {
             b.total_game_values = b.total_game_values.saturating_sub(1);
         }
-        return Ok(removed);
+        return Ok(rm);
     }
     if b.game.get(key).and_then(|m| m.get(game_key)).is_none() {
         ensure!(
             b.total_game_values < MAX_GAME_VALUES_PER_EXT,
-            "extension game data cap ({MAX_GAME_VALUES_PER_EXT}) exceeded"
+            "game data cap exceeded"
         );
     }
     let map = b.game.entry(key.to_owned()).or_default();
@@ -473,17 +420,18 @@ fn apply_game_entry(b: &mut ExtBucket, key: &str, game_key: &str, value: Value) 
 }
 
 fn extract_sync_snapshot(b: &ExtBucket) -> PersistedExtData {
+    let sync = |k: &String| b.specs.get(k).is_some_and(|s| s.sync);
     PersistedExtData {
         global: b
             .global
             .iter()
-            .filter(|(k, _)| b.specs.get(*k).is_some_and(|s| s.sync))
+            .filter(|(k, _)| sync(k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect(),
         game: b
             .game
             .iter()
-            .filter(|(k, _)| b.specs.get(*k).is_some_and(|s| s.sync))
+            .filter(|(k, _)| sync(k))
             .map(|(k, m)| (k.clone(), m.clone()))
             .collect(),
     }

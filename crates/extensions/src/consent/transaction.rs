@@ -1,5 +1,4 @@
 //! Serialize mutations per extension. The grant file is the commit point.
-//! Directory names are derived locally, never read from a journal or bundle.
 use super::*;
 use crate::dx::{MAX_EXT_ARCHIVE_ENTRIES, MAX_EXT_ARCHIVE_UNPACKED_BYTES};
 use anyhow::ensure;
@@ -56,8 +55,8 @@ pub(crate) fn lock(layout: &ExtensionStorageLayout, id: &str) -> Result<File> {
     let locks = root.join(".locks");
     ensure_dir(&locks)?;
     let path = locks.join(id);
-    if let Ok(metadata) = fs::symlink_metadata(&path) {
-        ensure!(metadata.is_file(), "invalid extension lock");
+    if let Ok(m) = fs::symlink_metadata(&path) {
+        ensure!(m.is_file(), "invalid extension lock");
     }
     let file = File::options()
         .read(true)
@@ -68,8 +67,7 @@ pub(crate) fn lock(layout: &ExtensionStorageLayout, id: &str) -> Result<File> {
     file.lock().context("lock extension installation")?;
     exists(&root.join(".pending"))?;
     check_grant_parent(layout, id)?;
-    let changes = root.join(".changes");
-    if exists(&changes)? {
+    if exists(&root.join(".changes"))? {
         recover(layout, id)?;
     }
     Ok(file)
@@ -124,9 +122,11 @@ fn copy_tree(src: &Path, dst: &Path, depth: u8, budget: &mut Budget) -> Result<(
     ensure!(exists(src)?, "missing extension source");
     for entry in fs::read_dir(src)? {
         let entry = entry?;
-        let kind = entry.file_type()?;
-        let path = entry.path();
-        let dest = dst.join(entry.file_name());
+        let (kind, path, dest) = (
+            entry.file_type()?,
+            entry.path(),
+            dst.join(entry.file_name()),
+        );
         if kind.is_dir() {
             ensure!(budget.directories > 0, "too many extension directories");
             budget.directories -= 1;
@@ -198,12 +198,12 @@ fn matches_next(path: &Path, next: &ExtensionGrant) -> Result<bool> {
         && sha256_hex(b.as_bytes()) == next.bundle_sha256)
 }
 
-/// Roll back only files placed by this transaction. Unknown files stop
-/// recovery instead of being overwritten or removed.
 fn rollback(layout: &ExtensionStorageLayout, id: &str, dir: &Path, intent: &Intent) -> Result<()> {
-    let target = destination(layout, id, intent.pending);
-    let previous = dir.join("previous");
-    let stage = dir.join("next");
+    let (target, previous, stage) = (
+        destination(layout, id, intent.pending),
+        dir.join("previous"),
+        dir.join("next"),
+    );
     let has_previous = exists(&previous)?;
     if intent.replace && !has_previous {
         ensure!(exists(&target)?, "missing previous extension");
@@ -223,7 +223,6 @@ fn rollback(layout: &ExtensionStorageLayout, id: &str, dir: &Path, intent: &Inte
 }
 
 fn retire(dir: &Path) -> Result<()> {
-    // A crash during cleanup must not leave a half-deleted live journal.
     let done = dir.with_file_name(format!(".retired-{}", uuid::Uuid::new_v4()));
     fs::rename(dir, &done)?;
     if let Err(e) = fs_guard::remove_dir_all(&done) {
@@ -255,8 +254,7 @@ fn recover(layout: &ExtensionStorageLayout, id: &str) -> Result<()> {
         return retire(&dir);
     };
     let target = destination(layout, id, intent.pending);
-    let staged = exists(&dir.join("next"))?;
-    if !staged && exists(&target)? && matches_next(&target, &intent.next)? {
+    if !exists(&dir.join("next"))? && exists(&target)? && matches_next(&target, &intent.next)? {
         let approved = intent.pending || read_grant(layout, id)?.as_ref() == Some(&intent.next);
         if approved {
             return finish(layout, id, &dir, intent.pending);
@@ -267,7 +265,6 @@ fn recover(layout: &ExtensionStorageLayout, id: &str) -> Result<()> {
 }
 
 impl ConsentStore {
-    /// Also finds interrupted upgrades whose active folder is temporarily absent.
     pub fn recover_changes(&self) {
         let root = self.layout.extensions_data_dir().join(".changes");
         if !matches!(exists(&root), Ok(true)) {
@@ -281,7 +278,7 @@ impl ConsentStore {
             let Some(id) = name.to_str() else { continue };
             if id
                 .strip_prefix(".retired-")
-                .is_some_and(|suffix| uuid::Uuid::try_parse(suffix).is_ok())
+                .is_some_and(|s| uuid::Uuid::try_parse(s).is_ok())
                 && matches!(exists(&entry.path()), Ok(true))
             {
                 if let Err(e) = fs_guard::remove_dir_all(entry.path()) {
@@ -318,10 +315,11 @@ impl ConsentStore {
         replace: bool,
     ) -> Result<ExtensionGrant> {
         let id = manifest.id.as_str();
-        let target = destination(&self.layout, id, pending);
-        let dir = journal(&self.layout, id);
-        let parent = dir.parent().context("extension journal parent")?;
-        ensure_dir(parent)?;
+        let (target, dir) = (
+            destination(&self.layout, id, pending),
+            journal(&self.layout, id),
+        );
+        ensure_dir(dir.parent().context("extension journal parent")?)?;
         let pending_root = self.layout.extensions_data_dir().join(".pending");
         if pending {
             ensure_dir(&pending_root)?;

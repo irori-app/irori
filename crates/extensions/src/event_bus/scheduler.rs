@@ -1,5 +1,4 @@
-//! Zero-idle-CPU `Notify`-based background (`every >= 15m`, `while_playing`)
-//! and in-game (`playing 10s..=10m`) extension scheduler.
+//! Zero-idle-CPU `Notify`-based background and in-game extension scheduler.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -15,7 +14,6 @@ use tokio::sync::Notify;
 use crate::ext_host::{ExtHostManager, ExtensionManifest, WorkerKey};
 
 type DueTick = (String, ScheduleKind, Vec<String>, CancellationToken);
-type PollDueOutcome = (Vec<DueTick>, Option<Instant>, bool);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ScheduleKind {
@@ -53,7 +51,6 @@ impl ExtensionScheduler {
     pub fn new() -> Self {
         Self::default()
     }
-
     pub fn is_loop_running(&self) -> bool {
         self.loop_running.load(Ordering::Acquire)
     }
@@ -210,9 +207,15 @@ impl ExtensionScheduler {
                             json!({ "kind": "playing", "running": running_keys }),
                         ),
                     };
-                    let key = WorkerKey::default_slot(&ext_id);
                     if let Err(err) = host
-                        .invoke_hook_for_slot(&key, hook, payload, None, Some(5_000), cancel)
+                        .invoke_hook_for_slot(
+                            &WorkerKey::default_slot(&ext_id),
+                            hook,
+                            payload,
+                            None,
+                            Some(5_000),
+                            cancel,
+                        )
                         .await
                     {
                         tracing::debug!(ext_id = %ext_id, hook, "scheduled tick failed: {err:#}");
@@ -236,58 +239,60 @@ impl ExtensionScheduler {
         }
     }
 
-    fn poll_due(&self, now: Instant, suppressed: bool) -> PollDueOutcome {
+    fn poll_due(&self, now: Instant, suppressed: bool) -> (Vec<DueTick>, Option<Instant>, bool) {
         let mut st = self.state.lock();
         if st.shutdown || st.entries.is_empty() || suppressed {
             return (Vec::new(), None, true);
         }
-        let has_running = !st.running_games.is_empty();
-        let running_keys: Vec<String> = st.running_games.iter().cloned().collect();
-        let playing_cancel = st.playing_cancel.clone();
-        let in_flight = st.in_flight.clone();
-        let mut due = Vec::new();
-        let mut next_wake: Option<Instant> = None;
-
+        let (has_running, running_keys) = (
+            !st.running_games.is_empty(),
+            st.running_games.iter().cloned().collect::<Vec<_>>(),
+        );
+        let (playing_cancel, in_flight) = (st.playing_cancel.clone(), st.in_flight.clone());
+        let (mut due, mut next_wake) = (Vec::new(), None::<Instant>);
+        let mut check = |ext: &str,
+                         kind: ScheduleKind,
+                         period: Duration,
+                         slot: &mut Option<Instant>,
+                         keys: Vec<String>,
+                         cancel: CancellationToken| {
+            let target = slot.unwrap_or(now + period);
+            let wake = if now >= target {
+                if !in_flight.contains(&(ext.to_owned(), kind)) {
+                    due.push((ext.to_owned(), kind, keys, cancel));
+                }
+                *slot = Some(now + period);
+                now + period
+            } else {
+                target
+            };
+            next_wake = Some(next_wake.map_or(wake, |c| c.min(wake)));
+        };
         for e in st.entries.values_mut() {
-            if let Some(period) = e.every
+            if let Some(p) = e.every
                 && (!has_running || e.while_playing)
             {
-                let target = e.next_every.unwrap_or(now + period);
-                let wake = if now >= target {
-                    if !in_flight.contains(&(e.ext_id.clone(), ScheduleKind::Every)) {
-                        due.push((
-                            e.ext_id.clone(),
-                            ScheduleKind::Every,
-                            Vec::new(),
-                            CancellationToken::new(),
-                        ));
-                    }
-                    e.next_every = Some(now + period);
-                    now + period
-                } else {
-                    target
-                };
-                next_wake = Some(next_wake.map_or(wake, |c| c.min(wake)));
+                check(
+                    &e.ext_id,
+                    ScheduleKind::Every,
+                    p,
+                    &mut e.next_every,
+                    Vec::new(),
+                    CancellationToken::new(),
+                );
             }
             if has_running
-                && let Some(period) = e.playing
-                && let Some(target) = e.next_playing
+                && let Some(p) = e.playing
+                && e.next_playing.is_some()
             {
-                let wake = if now >= target {
-                    if !in_flight.contains(&(e.ext_id.clone(), ScheduleKind::Playing)) {
-                        due.push((
-                            e.ext_id.clone(),
-                            ScheduleKind::Playing,
-                            running_keys.clone(),
-                            playing_cancel.child_token(),
-                        ));
-                    }
-                    e.next_playing = Some(now + period);
-                    now + period
-                } else {
-                    target
-                };
-                next_wake = Some(next_wake.map_or(wake, |c| c.min(wake)));
+                check(
+                    &e.ext_id,
+                    ScheduleKind::Playing,
+                    p,
+                    &mut e.next_playing,
+                    running_keys.clone(),
+                    playing_cancel.child_token(),
+                );
             }
         }
         for (ext_id, kind, _, _) in &due {

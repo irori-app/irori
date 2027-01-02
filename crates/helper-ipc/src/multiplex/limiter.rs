@@ -1,19 +1,14 @@
-//! Reverse-RPC concurrency (`max = 8`) and per-invocation (`max = 64`) rate
-//! limiter shared by host and worker multiplexed endpoints.
+//! Reverse-RPC concurrency (`max = 8`) and per-invocation (`max = 64`) rate limiter.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-/// Maximum concurrent reverse-RPC requests allowed in flight from a worker.
 pub const MAX_CONCURRENT_REVERSE_RPCS: usize = 8;
-/// Maximum total reverse-RPC requests allowed during a single host invocation.
 pub const MAX_REVERSE_RPCS_PER_INVOCATION: usize = 64;
-
 const DEFAULT_INVOCATION_BUCKET: &str = "__default__";
 
-/// Errors returned when a reverse-RPC concurrency or per-invocation cap trips.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReverseRpcLimitError {
     TooManyConcurrent { max: usize },
@@ -32,11 +27,8 @@ impl std::fmt::Display for ReverseRpcLimitError {
         }
     }
 }
-
 impl std::error::Error for ReverseRpcLimitError {}
 
-/// Enforces both max concurrent (`8`) and max per-invocation (`64`) reverse-RPC
-/// limits across a multiplexed worker channel.
 #[derive(Clone)]
 pub struct ReverseRpcLimiter {
     inner: Arc<ReverseRpcLimiterInner>,
@@ -68,27 +60,19 @@ impl ReverseRpcLimiter {
         }
     }
 
-    /// Begin a fresh invocation budget bucket; dropping the guard clears that
-    /// bucket's counter.
     pub fn begin_invocation(&self, invocation_id: impl Into<String>) -> InvocationBudgetGuard {
         let key = invocation_id.into();
-        let mut counts = super::lock_unpoisoned(&self.inner.counts);
-        counts.insert(key.clone(), 0);
+        super::lock_unpoisoned(&self.inner.counts).insert(key.clone(), 0);
         InvocationBudgetGuard {
             limiter: self.clone(),
             key,
         }
     }
 
-    /// Reset the default per-invocation counter (used when invocations do not
-    /// carry an explicit invocation ID).
     pub fn reset_default_invocation(&self) {
-        let mut counts = super::lock_unpoisoned(&self.inner.counts);
-        counts.remove(DEFAULT_INVOCATION_BUCKET);
+        super::lock_unpoisoned(&self.inner.counts).remove(DEFAULT_INVOCATION_BUCKET);
     }
 
-    /// Attempt to acquire a concurrent slot and consume one unit from the
-    /// active invocation's reverse-RPC budget.
     pub fn try_acquire(
         &self,
         invocation_id: Option<&str>,
@@ -101,26 +85,18 @@ impl ReverseRpcLimiter {
             .map_err(|_| ReverseRpcLimitError::TooManyConcurrent {
                 max: self.inner.max_concurrent,
             })?;
-
         let mut counts = super::lock_unpoisoned(&self.inner.counts);
         let entry = match invocation_id.filter(|id| counts.contains_key(*id)) {
-            Some(id) => match counts.get_mut(id) {
-                Some(v) => v,
-                None => counts
-                    .entry(DEFAULT_INVOCATION_BUCKET.to_owned())
-                    .or_insert(0),
-            },
-            None if counts.len() == 1 => match counts.values_mut().next() {
-                Some(v) => v,
-                None => counts
-                    .entry(DEFAULT_INVOCATION_BUCKET.to_owned())
-                    .or_insert(0),
-            },
+            Some(id) => counts.get_mut(id),
+            None if counts.len() == 1 => counts.values_mut().next(),
+            None => None,
+        };
+        let entry = match entry {
+            Some(v) => v,
             None => counts
                 .entry(DEFAULT_INVOCATION_BUCKET.to_owned())
                 .or_insert(0),
         };
-
         if *entry >= self.inner.max_per_invocation {
             drop(permit);
             return Err(ReverseRpcLimitError::PerInvocationExceeded {
@@ -138,7 +114,6 @@ impl ReverseRpcLimiter {
     }
 }
 
-/// RAII guard tracking a single invocation's reverse-RPC budget bucket.
 pub struct InvocationBudgetGuard {
     limiter: ReverseRpcLimiter,
     key: String,
@@ -146,7 +121,6 @@ pub struct InvocationBudgetGuard {
 
 impl Drop for InvocationBudgetGuard {
     fn drop(&mut self) {
-        let mut counts = super::lock_unpoisoned(&self.limiter.inner.counts);
-        counts.remove(&self.key);
+        super::lock_unpoisoned(&self.limiter.inner.counts).remove(&self.key);
     }
 }

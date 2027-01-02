@@ -22,7 +22,11 @@ fn vis_check(b: &Backend) -> VisibilityCheck {
 }
 
 pub(crate) fn emit_ext_event(b: &Backend, ev: ExtEvent) {
-    if let Some(t) = bridge::enqueue_ext_event(&b.ext_host, ev, vis_check(b)) {
+    if let Some(t) = b
+        .ext_host
+        .event_bus()
+        .enqueue(&b.ext_host, ev, vis_check(b))
+    {
         b.spawn(t);
     }
 }

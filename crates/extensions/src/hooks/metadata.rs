@@ -11,16 +11,10 @@ use crate::ext_host::ExtHostManager;
 
 use super::{ExtensionMetadataResult, MetadataResolveRequest};
 
-/// Per-extension deadline for `metadata.resolve` hook invocations.
 pub const METADATA_RESOLVE_TIMEOUT: Duration = Duration::from_secs(5);
-
-/// Maximum characters preserved in a returned game summary.
 pub const MAX_SUMMARY_CHARS: usize = 4_096;
-/// Maximum number of genre or tag entries accepted per extension result.
 pub const MAX_LIST_ITEMS: usize = 32;
-/// Maximum characters preserved per genre or tag entry.
 pub const MAX_LIST_ITEM_CHARS: usize = 64;
-/// Maximum characters preserved for `release_date`, `developer`, and `publisher`.
 pub const MAX_SHORT_FIELD_CHARS: usize = 128;
 
 #[derive(Debug, Default, Deserialize)]
@@ -42,11 +36,6 @@ struct RawMetadataResponse {
 }
 
 impl ExtHostManager {
-    /// Query enabled extensions implementing `metadata.resolve` for `req`.
-    ///
-    /// Returns immediately with zero worker spawns when extensions are
-    /// suppressed, `cancel` is already triggered, or no enabled extension
-    /// declares `permissions.library_read`.
     pub async fn resolve_metadata(
         &self,
         req: &MetadataResolveRequest,
@@ -56,8 +45,6 @@ impl ExtHostManager {
             .await
     }
 
-    /// Convenience wrapper constructing [`MetadataResolveRequest`] from
-    /// primitive fields for callers without a direct `irori-extensions` import.
     pub async fn resolve_metadata_for(
         &self,
         runner: &str,
@@ -91,18 +78,12 @@ impl ExtHostManager {
                 || serde_json::to_value(req),
                 timeout.min(METADATA_RESOLVE_TIMEOUT),
                 cancel,
-                |manifest, value| {
-                    sanitize_metadata_result(&manifest.id, value)
-                        .into_iter()
-                        .collect()
-                },
+                |m, v| sanitize_metadata_result(&m.id, v).into_iter().collect(),
             )
             .await
     }
 }
 
-/// Sanitize and bound a raw `metadata.resolve` JSON payload, tagging it with
-/// the supervisor-verified `ext_id`.
 pub(crate) fn sanitize_metadata_result(
     ext_id: &str,
     value: Value,
@@ -110,45 +91,43 @@ pub(crate) fn sanitize_metadata_result(
     if value.is_null() {
         return None;
     }
-    let raw: RawMetadataResponse = match serde_json::from_value(value) {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            tracing::warn!(ext_id, "ignoring malformed metadata.resolve payload: {err}");
-            return None;
-        }
-    };
-
+    let raw: RawMetadataResponse = serde_json::from_value(value)
+        .inspect_err(|err| {
+            tracing::warn!(ext_id, "ignoring malformed metadata.resolve payload: {err}")
+        })
+        .ok()?;
     let summary = raw
         .summary
         .as_deref()
-        .and_then(|s| sanitize_multiline(s, MAX_SUMMARY_CHARS));
+        .and_then(|s| sanitize_str(s, MAX_SUMMARY_CHARS, true));
     let genres = sanitize_string_list(&raw.genres, MAX_LIST_ITEMS, MAX_LIST_ITEM_CHARS);
     let tags = sanitize_string_list(&raw.tags, MAX_LIST_ITEMS, MAX_LIST_ITEM_CHARS);
     let release_date = raw
         .release_date
         .as_deref()
-        .and_then(|s| sanitize_single_line(s, MAX_SHORT_FIELD_CHARS));
-    let rating = raw.rating.and_then(clamp_rating);
+        .and_then(|s| sanitize_str(s, MAX_SHORT_FIELD_CHARS, false));
+    let rating = raw
+        .rating
+        .filter(|r| r.is_finite())
+        .map(|r| r.clamp(0.0, 100.0).round() as u8);
     let developer = raw
         .developer
         .as_deref()
-        .and_then(|s| sanitize_single_line(s, MAX_SHORT_FIELD_CHARS));
+        .and_then(|s| sanitize_str(s, MAX_SHORT_FIELD_CHARS, false));
     let publisher = raw
         .publisher
         .as_deref()
-        .and_then(|s| sanitize_single_line(s, MAX_SHORT_FIELD_CHARS));
-
-    let has_any = summary.is_some()
-        || !genres.is_empty()
-        || !tags.is_empty()
-        || release_date.is_some()
-        || rating.is_some()
-        || developer.is_some()
-        || publisher.is_some();
-    if !has_any {
+        .and_then(|s| sanitize_str(s, MAX_SHORT_FIELD_CHARS, false));
+    if summary.is_none()
+        && genres.is_empty()
+        && tags.is_empty()
+        && release_date.is_none()
+        && rating.is_none()
+        && developer.is_none()
+        && publisher.is_none()
+    {
         return None;
     }
-
     Some(ExtensionMetadataResult {
         ext_id: ext_id.to_owned(),
         summary,
@@ -161,60 +140,36 @@ pub(crate) fn sanitize_metadata_result(
     })
 }
 
-fn clamp_rating(raw: f64) -> Option<u8> {
-    if !raw.is_finite() {
-        return None;
-    }
-    let clamped = raw.clamp(0.0, 100.0).round();
-    Some(clamped as u8)
-}
-
-fn sanitize_multiline(raw: &str, max_chars: usize) -> Option<String> {
+fn sanitize_str(raw: &str, max_chars: usize, multiline: bool) -> Option<String> {
     let cleaned: String = raw
         .chars()
-        .filter(|&c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect();
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let bounded: String = trimmed.chars().take(max_chars).collect();
-    let final_str = bounded.trim_end();
-    (!final_str.is_empty()).then(|| final_str.to_owned())
-}
-
-fn sanitize_single_line(raw: &str, max_chars: usize) -> Option<String> {
-    let cleaned: String = raw
-        .chars()
-        .map(|c| {
-            if matches!(c, '\n' | '\r' | '\t') {
-                ' '
+        .filter_map(|c| {
+            if multiline {
+                (!c.is_control() || matches!(c, '\n' | '\t')).then_some(c)
+            } else if matches!(c, '\n' | '\r' | '\t') {
+                Some(' ')
             } else {
-                c
+                (!c.is_control()).then_some(c)
             }
         })
-        .filter(|c| !c.is_control())
         .collect();
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let bounded: String = trimmed.chars().take(max_chars).collect();
+    let bounded: String = cleaned.trim().chars().take(max_chars).collect();
     let final_str = bounded.trim_end();
     (!final_str.is_empty()).then(|| final_str.to_owned())
 }
 
 fn sanitize_string_list(items: &[String], max_items: usize, max_chars: usize) -> Vec<String> {
-    let mut out = Vec::with_capacity(items.len().min(max_items));
-    let mut seen = HashSet::new();
+    let (mut out, mut seen) = (
+        Vec::with_capacity(items.len().min(max_items)),
+        HashSet::new(),
+    );
     for item in items {
         if out.len() >= max_items {
             break;
         }
-        let Some(clean) = sanitize_single_line(item, max_chars) else {
-            continue;
-        };
-        if seen.insert(clean.to_ascii_lowercase()) {
+        if let Some(clean) = sanitize_str(item, max_chars, false)
+            && seen.insert(clean.to_ascii_lowercase())
+        {
             out.push(clean);
         }
     }

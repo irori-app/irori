@@ -36,59 +36,47 @@ pub(crate) fn shareable_with_hidden(
 pub(crate) fn scrub_error(raw: &str) -> String {
     let cleaned = safe_text(raw.lines().next().unwrap_or("").trim(), 200);
     if cleaned.is_empty() {
-        "download failed".to_owned()
+        "download failed".into()
     } else {
         cleaned
     }
 }
 
-fn describe(item: &DownloadItem, include_title: bool) -> Option<Value> {
-    let state = match item.state {
-        DownloadState::Queued => "queued",
-        DownloadState::Paused => "paused",
-        DownloadState::Running => "running",
-        _ => return None,
+fn describe_item(item: &DownloadItem, include_title: bool, finished: bool) -> Option<Value> {
+    let state = match (finished, item.state) {
+        (false, DownloadState::Queued) => "queued",
+        (false, DownloadState::Paused) => "paused",
+        (false, DownloadState::Running) => "running",
+        (false, _) => return None,
+        (true, DownloadState::Done) => "done",
+        (true, DownloadState::Failed) => "failed",
+        (true, DownloadState::Canceled) => "cancelled",
+        (true, _) => "finished",
     };
     let kind = match item.kind {
         DownloadKind::Install(_) => "install",
         DownloadKind::Update(_) => "update",
     };
-    let mut obj = json!({
-        "key": item.id.key(), "kind": kind, "state": state,
-        "download_size": (item.download_size > 0).then_some(item.download_size),
-    });
+    let mut obj = json!({ "key": item.id.key(), "kind": kind, "state": state });
     if include_title {
         obj["title"] = json!(safe_text(&item.title, 240));
     }
-    if let Some(p) = &item.progress {
-        obj["percent"] = json!(p.percent);
-        obj["downloaded_bytes"] = json!(p.bytes_done);
-        obj["total_bytes"] = json!(p.bytes_total);
-        obj["speed_bps"] = json!(p.download_speed);
-        obj["eta_secs"] = json!(p.eta_secs);
+    if finished {
+        obj["finished_at"] = json!(item.finished_at);
+        if let Some(err) = &item.error {
+            obj["error"] = json!(scrub_error(err));
+        }
+    } else {
+        obj["download_size"] = json!((item.download_size > 0).then_some(item.download_size));
+        if let Some(p) = &item.progress {
+            obj["percent"] = json!(p.percent);
+            obj["downloaded_bytes"] = json!(p.bytes_done);
+            obj["total_bytes"] = json!(p.bytes_total);
+            obj["speed_bps"] = json!(p.download_speed);
+            obj["eta_secs"] = json!(p.eta_secs);
+        }
     }
     Some(obj)
-}
-
-fn describe_finished(item: &DownloadItem, include_title: bool) -> Value {
-    let state = match item.state {
-        DownloadState::Done => "done",
-        DownloadState::Failed => "failed",
-        DownloadState::Canceled => "cancelled",
-        _ => "finished",
-    };
-    let kind = match item.kind {
-        DownloadKind::Install(_) => "install",
-        DownloadKind::Update(_) => "update",
-    };
-    let mut obj = json!({ "key": item.id.key(), "kind": kind, "state": state, "finished_at": item.finished_at });
-    if include_title {
-        obj["title"] = json!(safe_text(&item.title, 240));
-    }
-    if let Some(err) = &item.error {
-        obj["error"] = json!(scrub_error(err));
-    }
-    obj
 }
 
 #[derive(Clone, Copy, Default)]
@@ -110,7 +98,7 @@ pub(crate) fn visible_queue_detailed(
     let mut vis = active
         .iter()
         .filter(|i| is_vis(&i.id))
-        .filter_map(|i| describe(i, opts.can_read_games));
+        .filter_map(|i| describe_item(i, opts.can_read_games, false));
     let items: Vec<_> = vis.by_ref().take(MAX_ITEMS).collect();
     let truncated = vis.next().is_some();
     let first = active.first();
@@ -123,26 +111,19 @@ pub(crate) fn visible_queue_detailed(
     };
     let current = first
         .filter(|i| is_vis(&i.id))
-        .and_then(|i| describe(i, opts.can_read_games));
+        .and_then(|i| describe_item(i, opts.can_read_games, false));
     let recent: Vec<Value> = finished
         .iter()
         .filter(|i| is_vis(&i.id))
         .take(MAX_FINISHED_ITEMS)
-        .map(|i| describe_finished(i, opts.can_read_games))
+        .filter_map(|i| describe_item(i, opts.can_read_games, true))
         .collect();
     json!({
-        "state": state,
-        "paused": !items.is_empty() && opts.paused,
-        "own_pause": opts.own_pause,
-        "truncated": truncated,
-        "current": current,
-        "items": items,
-        "finished": recent,
+        "state": state, "paused": !items.is_empty() && opts.paused, "own_pause": opts.own_pause,
+        "truncated": truncated, "current": current, "items": items, "finished": recent,
     })
 }
 
-/// Queue pause/resume is allowed for library games including hidden ones so
-/// refusal cannot leak whether a hidden game is currently queued.
 pub(crate) fn controllable(
     active: &[DownloadItem],
     lib: &LibrarySnapshot,

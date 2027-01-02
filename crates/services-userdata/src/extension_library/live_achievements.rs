@@ -1,6 +1,5 @@
-//! Multi-source achievement reading (`host.achievements.get_set`),
-//! per-extension isolated achievement sets (`host.achievements.set_set`), and
-//! monotonic live unlocks (`host.achievements.update_live`) with 10/min cap.
+//! Multi-source achievement reading (`get_set`), per-extension isolated sets
+//! (`set_set`), and monotonic live unlocks (`update_live`) with 10/min cap.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
@@ -18,9 +17,9 @@ use serde_json::{Value, json};
 
 use crate::{LibrarySnapshot, UserDataService};
 
-use super::batch_undo::{ExtensionUndoLedger, UndoKind, parse_game_id};
-use super::query::visible_with_scopes;
-use super::{ExtensionScopes, safe_text};
+use super::batch_undo::{ExtensionUndoLedger, UndoKind};
+use super::query::resolve_visible_game;
+use super::{ExtensionScopes, req_str, safe_text, strict_obj};
 
 pub const MAX_ACHIEVEMENTS_PER_GAME: usize = 2_000;
 pub const MAX_ACHIEVEMENT_GAMES_PER_BATCH: usize = 200;
@@ -31,6 +30,8 @@ const FUTURE_LEEWAY_SECS: i64 = 86_400;
 static LIVE_UNLOCK_RATE: Lazy<Mutex<BTreeMap<String, VecDeque<Instant>>>> =
     Lazy::new(|| Mutex::new(BTreeMap::new()));
 
+type ExtAchievementsMap = BTreeMap<String, Vec<ExtAchievementDef>>;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct AchievementProgressInput {
@@ -38,26 +39,24 @@ pub(crate) struct AchievementProgressInput {
     pub max: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct ExtAchievementDef {
     pub id: String,
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    #[serde(default)]
     pub unlocked: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub unlocked_at: Option<String>,
-    #[serde(default)]
     pub hidden: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<AchievementProgressInput>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub rarity: Option<f32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub grade: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
 }
 
@@ -76,17 +75,6 @@ impl ExtAchievementDef {
     }
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub(crate) struct ExtGameAchievements {
-    pub achievements: Vec<ExtAchievementDef>,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-struct ExtAchievementsFile {
-    #[serde(default)]
-    games: BTreeMap<String, ExtGameAchievements>,
-}
-
 fn store_path(ext_id: &str) -> PathBuf {
     Paths::get()
         .state_dir()
@@ -96,21 +84,18 @@ fn store_path(ext_id: &str) -> PathBuf {
 
 pub(crate) fn restore_ext_sets(
     ext_id: &str,
-    before: BTreeMap<String, Option<ExtGameAchievements>>,
+    before: BTreeMap<String, Option<Vec<ExtAchievementDef>>>,
 ) -> Result<()> {
     let path = store_path(ext_id);
-    let mut file: ExtAchievementsFile = json_store::read(&path)?.unwrap_or_default();
+    let mut games: ExtAchievementsMap = json_store::read(&path)?.unwrap_or_default();
     for (k, prev) in before {
-        match prev {
-            Some(s) => {
-                file.games.insert(k, s);
-            }
-            None => {
-                file.games.remove(&k);
-            }
+        if let Some(s) = prev {
+            games.insert(k, s);
+        } else {
+            games.remove(&k);
         }
     }
-    json_store::write(&path, &file)
+    json_store::write(&path, &games)
 }
 
 #[cfg(test)]
@@ -124,12 +109,12 @@ pub(crate) fn remove_ext_sets(ext_id: &str) -> Result<bool> {
 }
 
 fn imported_json(ext_id: &str, key: &str) -> Option<Value> {
-    let file = json_store::read::<ExtAchievementsFile>(&store_path(ext_id)).ok()??;
-    let set = file.games.get(key)?;
-    let unlocked = set.achievements.iter().filter(|a| a.unlocked).count();
-    Some(
-        json!({ "source": "imported", "owner": ext_id, "total": set.achievements.len(), "unlocked": unlocked, "achievements": set.achievements }),
-    )
+    let games = json_store::read::<ExtAchievementsMap>(&store_path(ext_id)).ok()??;
+    let list = games.get(key)?;
+    Some(json!({
+        "source": "imported", "owner": ext_id, "total": list.len(),
+        "unlocked": list.iter().filter(|a| a.unlocked).count(), "achievements": list
+    }))
 }
 
 pub fn get_set(
@@ -150,9 +135,10 @@ pub fn get_set(
         } else {
             &game.history
         };
-        let items: Vec<Value> = rows.iter().map(|u| json!({
-            "id": safe_text(&u.id, 256), "name": safe_text(&u.name, 128), "unlocked": true, "unlocked_at": safe_text(&u.at, 40),
-        })).collect();
+        let items: Vec<Value> = rows
+            .iter()
+            .map(|u| json!({ "id": safe_text(&u.id, 256), "name": safe_text(&u.name, 128), "unlocked": true, "unlocked_at": safe_text(&u.at, 40) }))
+            .collect();
         return json!({ "source": if src == "local" { "local" } else { "primary" }, "total": game.total, "unlocked": game.unlocked, "achievements": items });
     }
     if src == "primary"
@@ -163,115 +149,125 @@ pub fn get_set(
     json!({ "source": src, "total": 0, "unlocked": 0, "achievements": [] })
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SetAchievementsItem {
-    key: String,
-    achievements: Vec<ExtAchievementDef>,
-}
-
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum SetAchievementsRequest {
-    Single {
-        #[serde(default)]
-        label: Option<String>,
-        key: String,
-        achievements: Vec<ExtAchievementDef>,
-    },
-    Batch {
-        #[serde(default)]
-        label: Option<String>,
-        #[serde(alias = "games")]
-        items: Vec<SetAchievementsItem>,
-    },
+fn check_ts_prog(
+    unlocked: bool,
+    at: Option<&str>,
+    prog: Option<&AchievementProgressInput>,
+    max_stamp: i64,
+) -> Result<()> {
+    if let Some(p) = prog {
+        ensure!(p.max >= 1 && p.current <= p.max, "invalid progress");
+    }
+    if let Some(s) = at {
+        ensure!(unlocked, "unlocked_at requires unlocked = true");
+        let ts = parse_rfc3339(s).context("invalid unlocked_at")?;
+        ensure!(ts >= 0 && ts <= max_stamp, "unlocked_at out of range");
+    }
+    Ok(())
 }
 
 pub(crate) fn set_set(
     userdata: &UserDataService,
     lib: &LibrarySnapshot,
     ext_id: &str,
-    scopes: &ExtensionScopes,
+    scopes: ExtensionScopes,
     params: Value,
 ) -> Result<Value> {
-    let (label_opt, items) = match serde_json::from_value::<SetAchievementsRequest>(params)? {
-        SetAchievementsRequest::Single {
-            label,
-            key,
-            achievements,
-        } => (label, vec![SetAchievementsItem { key, achievements }]),
-        SetAchievementsRequest::Batch { label, items } => (label, items),
+    let m = strict_obj(&params, &["label", "key", "achievements", "items", "games"])?;
+    let label_opt = m.get("label").and_then(Value::as_str).map(str::to_owned);
+    let items: Vec<(String, Vec<ExtAchievementDef>)> = if let Some(arr) = m
+        .get("items")
+        .or_else(|| m.get("games"))
+        .and_then(Value::as_array)
+    {
+        arr.iter()
+            .map(|it| -> Result<_> {
+                let o = strict_obj(it, &["key", "achievements"])?;
+                Ok((
+                    req_str(o, "key")?.to_owned(),
+                    serde_json::from_value(
+                        o.get("achievements")
+                            .cloned()
+                            .context("missing achievements")?,
+                    )?,
+                ))
+            })
+            .collect::<Result<_>>()?
+    } else {
+        vec![(
+            req_str(m, "key")?.to_owned(),
+            serde_json::from_value(
+                m.get("achievements")
+                    .cloned()
+                    .context("missing achievements")?,
+            )?,
+        )]
     };
     ensure!(
         (1..=MAX_ACHIEVEMENT_GAMES_PER_BATCH).contains(&items.len()),
-        "set_set requires 1..={MAX_ACHIEVEMENT_GAMES_PER_BATCH} games"
+        "set_set requires 1..=200 games"
     );
     let (snap, max_stamp) = (
         userdata.snapshot(),
         (unix_now() as i64).saturating_add(FUTURE_LEEWAY_SECS),
     );
 
-    for item in &items {
-        let id = parse_game_id(&item.key)?;
-        lib.entry_of(&id)
-            .filter(|g| {
-                g.key_str().as_str() == item.key
-                    && visible_with_scopes(g, &snap, scopes, lib.hidden_locked)
-            })
-            .context("unavailable game")?;
+    for (key, list) in &items {
+        resolve_visible_game(lib, &snap, key, scopes)?;
         ensure!(
-            item.achievements.len() <= MAX_ACHIEVEMENTS_PER_GAME,
+            list.len() <= MAX_ACHIEVEMENTS_PER_GAME,
             "exceeds {MAX_ACHIEVEMENTS_PER_GAME} achievements"
         );
         let mut seen = BTreeSet::new();
-        for a in &item.achievements {
-            validate_def(a, max_stamp)?;
+        for a in list {
             ensure!(
-                seen.insert(a.id.to_ascii_lowercase()),
-                "duplicate achievement id '{}'",
+                (1..=96).contains(&a.id.len())
+                    && a.id.bytes().all(
+                        |b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')
+                    )
+                    && !a.name.trim().is_empty()
+                    && a.name.chars().count() <= 128
+                    && !a.name.chars().any(char::is_control)
+                    && a.description.as_deref().is_none_or(
+                        |d| d.chars().count() <= 512 && !d.chars().any(char::is_control)
+                    )
+                    && a.rarity
+                        .is_none_or(|r| r.is_finite() && (0.0..=100.0).contains(&r))
+                    && seen.insert(a.id.to_ascii_lowercase()),
+                "invalid or duplicate achievement '{}'",
                 a.id
             );
+            check_ts_prog(
+                a.unlocked,
+                a.unlocked_at.as_deref(),
+                a.progress.as_ref(),
+                max_stamp,
+            )?;
         }
     }
     let path = store_path(ext_id);
-    let mut file: ExtAchievementsFile = json_store::read(&path)?.unwrap_or_default();
-    let mut before = BTreeMap::new();
-    let count = items.len();
-    for item in items {
-        before.insert(item.key.clone(), file.games.get(&item.key).cloned());
-        if item.achievements.is_empty() {
-            file.games.remove(&item.key);
+    let mut games: ExtAchievementsMap = json_store::read(&path)?.unwrap_or_default();
+    let (mut before, count) = (BTreeMap::new(), items.len());
+    for (key, list) in items {
+        before.insert(key.clone(), games.get(&key).cloned());
+        if list.is_empty() {
+            games.remove(&key);
         } else {
-            file.games.insert(
-                item.key,
-                ExtGameAchievements {
-                    achievements: item.achievements,
-                },
-            );
+            games.insert(key, list);
         }
     }
-    json_store::write(&path, &file)?;
-    let label = label_opt.unwrap_or_else(|| format!("Import achievements ({count} games)"));
-    let undo_id = ExtensionUndoLedger::push(ext_id, label, UndoKind::AchievementsSet { before })?;
+    json_store::write(&path, &games)?;
+    let lbl = label_opt.unwrap_or_else(|| format!("Import achievements ({count} games)"));
+    let undo_id = ExtensionUndoLedger::push(ext_id, lbl, UndoKind::AchievementsSet { before })?;
     Ok(json!({ "updated": count, "undo_id": undo_id }))
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct UpdateLiveReq {
-    key: String,
-    updates: Vec<LiveUpdateRow>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
 struct LiveUpdateRow {
     id: String,
-    #[serde(default)]
     unlocked: Option<bool>,
-    #[serde(default)]
     unlocked_at: Option<String>,
-    #[serde(default)]
     progress: Option<AchievementProgressInput>,
 }
 
@@ -287,59 +283,44 @@ pub(crate) fn update_live(
     userdata: &UserDataService,
     lib: &LibrarySnapshot,
     ext_id: &str,
-    scopes: &ExtensionScopes,
+    scopes: ExtensionScopes,
     params: Value,
 ) -> Result<LiveUnlockOutcome> {
-    let req: UpdateLiveReq = serde_json::from_value(params)?;
+    let m = strict_obj(&params, &["key", "updates"])?;
+    let key = req_str(m, "key")?;
+    let updates: Vec<LiveUpdateRow> =
+        serde_json::from_value(m.get("updates").cloned().context("missing updates")?)?;
     ensure!(
-        (1..=MAX_LIVE_UPDATES_PER_CALL).contains(&req.updates.len()),
-        "update_live requires 1..={MAX_LIVE_UPDATES_PER_CALL} updates"
+        (1..=MAX_LIVE_UPDATES_PER_CALL).contains(&updates.len()),
+        "update_live requires 1..=200 updates"
     );
-    let game_id = parse_game_id(&req.key)?;
-    let snap = userdata.snapshot();
-    lib.entry_of(&game_id)
-        .filter(|g| {
-            g.key_str().as_str() == req.key
-                && visible_with_scopes(g, &snap, scopes, lib.hidden_locked)
-        })
-        .context("unavailable game")?;
-
+    let (game_id, _) = resolve_visible_game(lib, &userdata.snapshot(), key, scopes)?;
     let path = store_path(ext_id);
-    let mut file: ExtAchievementsFile = json_store::read(&path)?.unwrap_or_default();
-    let set = file
-        .games
-        .get_mut(&req.key)
-        .context("no imported achievements for this game from this extension")?;
+    let mut games: ExtAchievementsMap = json_store::read(&path)?.unwrap_or_default();
+    let list = games
+        .get_mut(key)
+        .context("no imported achievements for this game")?;
     let max_stamp = (unix_now() as i64).saturating_add(FUTURE_LEEWAY_SECS);
-
-    for row in &req.updates {
-        if let Some(p) = &row.progress {
-            ensure!(p.max >= 1 && p.current <= p.max, "invalid progress");
-        }
-        if let Some(at) = &row.unlocked_at {
-            ensure!(
-                row.unlocked == Some(true),
-                "unlocked_at requires unlocked = true"
-            );
-            let ts = parse_rfc3339(at).context("invalid unlocked_at")?;
-            ensure!(ts >= 0 && ts <= max_stamp, "unlocked_at out of range");
-        }
-        let ex = set
-            .achievements
+    for row in &updates {
+        check_ts_prog(
+            row.unlocked == Some(true),
+            row.unlocked_at.as_deref(),
+            row.progress.as_ref(),
+            max_stamp,
+        )?;
+        let ex = list
             .iter()
             .find(|a| a.id == row.id)
             .with_context(|| format!("unknown achievement '{}'", row.id))?;
         ensure!(
             !(ex.unlocked && row.unlocked == Some(false)),
-            "cannot revoke unlocked achievement '{}'",
-            row.id
+            "cannot revoke unlocked achievement"
         );
     }
-
     let now_iso = irori_core::util::now_rfc3339();
     let (mut freshly_unlocked, mut updated_count) = (Vec::new(), 0usize);
-    for row in req.updates {
-        let Some(e) = set.achievements.iter_mut().find(|a| a.id == row.id) else {
+    for row in updates {
+        let Some(e) = list.iter_mut().find(|a| a.id == row.id) else {
             continue;
         };
         let mut changed = false;
@@ -360,7 +341,7 @@ pub(crate) fn update_live(
         }
     }
     if updated_count > 0 {
-        json_store::write(&path, &file)?;
+        json_store::write(&path, &games)?;
     }
     let (announced, rate_limited) = apply_rate_cap(ext_id, &freshly_unlocked);
     Ok(LiveUnlockOutcome {
@@ -395,41 +376,4 @@ fn apply_rate_cap(ext_id: &str, fresh: &[Achievement]) -> (Vec<Achievement>, boo
         ann.push(a.clone());
     }
     (ann, limited)
-}
-
-fn validate_def(a: &ExtAchievementDef, max_stamp: i64) -> Result<()> {
-    ensure!(
-        (1..=96).contains(&a.id.len())
-            && a.id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':')),
-        "invalid achievement id"
-    );
-    ensure!(
-        !a.name.trim().is_empty()
-            && a.name.chars().count() <= 128
-            && !a.name.chars().any(char::is_control),
-        "invalid achievement name"
-    );
-    if let Some(d) = &a.description {
-        ensure!(
-            d.chars().count() <= 512 && !d.chars().any(char::is_control),
-            "invalid description"
-        );
-    }
-    if let Some(at) = &a.unlocked_at {
-        ensure!(a.unlocked, "unlocked_at requires unlocked = true");
-        let ts = parse_rfc3339(at).context("invalid unlocked_at")?;
-        ensure!(ts >= 0 && ts <= max_stamp, "unlocked_at out of range");
-    }
-    if let Some(p) = &a.progress {
-        ensure!(p.max >= 1 && p.current <= p.max, "invalid progress");
-    }
-    if let Some(r) = a.rarity {
-        ensure!(
-            r.is_finite() && (0.0..=100.0).contains(&r),
-            "rarity must be 0..=100"
-        );
-    }
-    Ok(())
 }

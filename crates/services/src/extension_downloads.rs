@@ -1,11 +1,12 @@
 //! Approved queue access for extensions (`own_pause` auto-resume + 6/min cap).
 
-use crate::Backend;
-use crate::downloads::StopReason;
+use crate::{Backend, downloads::StopReason};
 use anyhow::Result;
 use irori_extensions::ext_host::ReverseRpcContext;
-use irori_services_userdata::extension_library::bridge::{self, DownloadRoute};
-use irori_services_userdata::extension_library::downloads::ExtensionDownloadTracker;
+use irori_services_userdata::extension_library::{
+    bridge::{self, DownloadRoute},
+    downloads::ExtensionDownloadTracker,
+};
 use parking_lot::Mutex;
 use serde_json::Value;
 
@@ -35,8 +36,10 @@ pub(super) async fn dispatch(
 ) -> Result<Value> {
     match bridge::route_downloads_request(&ctx, m, &p)? {
         DownloadRoute::List => {
-            let own = tracker(&b).lock().owns_pause(&ctx.key.ext_id);
-            let q = b.downloads.lock();
+            let (own, q) = (
+                tracker(&b).lock().owns_pause(&ctx.key.ext_id),
+                b.downloads.lock(),
+            );
             let lp = |id: &irori_core::GameId| b.statuses.get(id).and_then(|s| s.progress);
             Ok(bridge::downloads_list_reply(
                 &ctx,
@@ -61,10 +64,9 @@ pub(super) async fn dispatch(
                         .is_none_or(|r| !matches!(r.stop, Some(StopReason::Cancel { .. })));
                 let st = tracker(&b2);
                 let mut tr = st.lock();
-                let flags = (ext.as_str(), pause, b2.is_online(), q.paused, ok);
                 let (reply, next) = bridge::evaluate_download_control(
                     &mut tr,
-                    flags,
+                    (ext.as_str(), pause, b2.is_online(), q.paused, ok),
                     &q.active,
                     &b2.library(),
                     &b2.userdata.snapshot(),

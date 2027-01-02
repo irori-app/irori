@@ -5,6 +5,7 @@ use irori_core::util::{parse_rfc3339, unix_now};
 use irori_core_io::json_store;
 use irori_file_achievements::index::{AchievementIndex, GameAchievements};
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 pub(super) fn sessions(id: &GameId, params: Value) -> Result<Value> {
     let (start, count) = serde_json::from_value::<Window>(params)?.bounds()?;

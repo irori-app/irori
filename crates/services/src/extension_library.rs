@@ -7,7 +7,7 @@ use irori_core::Event;
 use irori_extensions::ReverseRpcContext;
 use irori_services_userdata::extension_library::{
     self as data, Operation,
-    bridge::{self, HostSignal, LaunchAction, LaunchConfirmHook, SelectedGamesState},
+    bridge::{self, HostSignal, LaunchAction},
 };
 use serde_json::{Value, json};
 
@@ -57,8 +57,9 @@ async fn dispatch(b: Backend, ctx: ReverseRpcContext, m: String, p: Value) -> Re
             let _g = matches!(m.as_str(), "host.sessions.add" | "host.sessions.add_batch")
                 .then(|| b2.lock_playtime_guards());
             let sel = b2
-                .extension::<SelectedGamesState>()
-                .map(|s| s.0.read().clone())
+                .ext_host
+                .host_capabilities()
+                .map(|c| c.selected_games())
                 .unwrap_or_default();
             bridge::run_scoped_call(
                 &b2.ext_host,
@@ -124,6 +125,10 @@ async fn dispatch_launch(b: Backend, ctx: ReverseRpcContext, m: &str, p: Value) 
     let action = {
         let r = b.running.lock();
         let sess = r.iter().map(|(id, s)| (id, s.started.elapsed().as_secs()));
+        let confirm = b
+            .ext_host
+            .host_capabilities()
+            .and_then(|c| c.launch_confirm_hook());
         bridge::prepare_launch_action(
             &ctx,
             m,
@@ -131,7 +136,7 @@ async fn dispatch_launch(b: Backend, ctx: ReverseRpcContext, m: &str, p: Value) 
             sess,
             &b.library(),
             &b.userdata.snapshot(),
-            b.extension::<LaunchConfirmHook>(),
+            confirm,
         )?
     };
     match action {

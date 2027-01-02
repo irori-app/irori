@@ -1,6 +1,4 @@
-//! Expanded declarative settings schema for extensions (`text`, `secret`,
-//! `multiselect`, `local_origin`, `url`, `folder`, `file`, `button`, `status`,
-//! plus per-locale `translations`).
+//! Expanded declarative settings schema for extensions.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -169,40 +167,40 @@ pub struct ExtensionSettingField {
 
 impl ExtensionSettingField {
     pub fn validate(&self) -> Result<()> {
-        ensure!(identifier(&self.id), "invalid field id");
-        ensure!(self.label.valid(), "invalid label");
         ensure!(
-            self.description.as_ref().is_none_or(Label::valid),
-            "invalid description"
+            identifier(&self.id)
+                && self.label.valid()
+                && self.description.as_ref().is_none_or(Label::valid),
+            "invalid field metadata"
         );
         match &self.control {
-            ExtensionControl::Number { min, max, step, .. } => ensure!(
-                *min >= -100_000
-                    && *max <= 100_000
-                    && min < max
-                    && *step > 0
-                    && (max - min) % step == 0,
-                "invalid number range"
-            ),
+            ExtensionControl::Number { min, max, step, .. } => {
+                ensure!(
+                    *min >= -100_000
+                        && *max <= 100_000
+                        && min < max
+                        && *step > 0
+                        && (max - min) % step == 0,
+                    "invalid number range"
+                );
+            }
             ExtensionControl::Select { choices, .. }
             | ExtensionControl::Multiselect { choices, .. } => {
-                ensure!((1..=48).contains(&choices.len()), "choices: 1..=48 items");
                 let mut seen = BTreeSet::new();
-                for c in choices {
-                    ensure!(
-                        identifier(&c.value) && c.label.valid() && seen.insert(&c.value),
-                        "invalid choice"
-                    );
-                }
+                ensure!(
+                    (1..=48).contains(&choices.len())
+                        && choices.iter().all(|c| identifier(&c.value)
+                            && c.label.valid()
+                            && seen.insert(&c.value)),
+                    "invalid choice"
+                );
             }
             ExtensionControl::Button { action_id } => {
                 ensure!(identifier(action_id), "invalid action_id")
             }
             ExtensionControl::Status { data_key: Some(k) }
             | ExtensionControl::Folder { pick_id: Some(k) }
-            | ExtensionControl::File { pick_id: Some(k) } => {
-                ensure!(identifier(k), "invalid identifier")
-            }
+            | ExtensionControl::File { pick_id: Some(k) } => ensure!(identifier(k), "invalid id"),
             _ => {}
         }
         ensure!(
@@ -256,33 +254,20 @@ impl ExtensionSettingsSchema {
                     (1..=96).contains(&k.len()) && !k.chars().any(char::is_control),
                     "invalid key '{k}'"
                 );
-                ensure!(
-                    v.chars().count() <= 512 && !has_forbidden_chars(v),
-                    "invalid translation '{k}'"
-                );
+                ensure!(v.chars().count() <= 512 && !v.chars().any(|c| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')), "invalid translation '{k}'");
             }
         }
         Ok(())
     }
-
     pub fn field(&self, id: &str) -> Option<&ExtensionSettingField> {
         self.fields.iter().find(|f| f.id == id)
     }
-
     pub fn translate<'a>(&'a self, locale: &str, key: &str) -> Option<&'a str> {
-        let norm = locale.replace('_', "-");
-        let alt = locale.replace('-', "_");
+        let (norm, alt) = (locale.replace('_', "-"), locale.replace('-', "_"));
         let base = norm.split('-').next().unwrap_or(&norm);
-        [locale, norm.as_str(), alt.as_str(), base, "en"]
+        [locale, &norm, &alt, base, "en"]
             .into_iter()
-            .find_map(|loc| self.translations.get(loc).and_then(|m| m.get(key)))
+            .find_map(|l| self.translations.get(l)?.get(key))
             .map(String::as_str)
     }
-}
-
-fn has_forbidden_chars(s: &str) -> bool {
-    s.chars().any(|c| {
-        c.is_control()
-            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
-    })
 }

@@ -1,5 +1,4 @@
-//! Installed extension inventory and hardened local `.irori-ext.zip` / folder
-//! staging helpers for the unified Addons UI (`crates/feature-extensions`).
+//! Installed extension inventory and hardened local `.irori-ext.zip` / folder staging helpers.
 
 use std::collections::HashSet;
 use std::io::Read as _;
@@ -15,7 +14,6 @@ use crate::consent::{
 use crate::dx::{MAX_EXT_ARCHIVE_ENTRIES, MAX_EXT_ARCHIVE_UNPACKED_BYTES, validate_extension_zip};
 use crate::ext_host::ExtensionManifest;
 
-/// Runtime lifecycle status of an installed functional extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtensionStatus {
     Active,
@@ -26,7 +24,6 @@ pub enum ExtensionStatus {
     GrantError(String),
 }
 
-/// Complete disk + runtime snapshot of one installed extension.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstalledExtensionInfo {
     pub manifest: ExtensionManifest,
@@ -41,17 +38,13 @@ pub struct InstalledExtensionInfo {
 }
 
 impl InstalledExtensionInfo {
-    /// Effective `https://` hosts currently permitted for this extension.
     pub fn effective_hosts(&self) -> Vec<String> {
-        match &self.grant {
-            Some(grant) => grant.effective_hosts(),
-            None => Vec::new(),
-        }
+        self.grant
+            .as_ref()
+            .map_or_else(Vec::new, ExtensionGrant::effective_hosts)
     }
 }
 
-/// Validated local extension candidate (folder or extracted `.irori-ext.zip`)
-/// ready for user consent review and installation/upgrade.
 #[derive(Debug, Clone)]
 pub struct StagedExtensionCandidate {
     pub staging_dir: PathBuf,
@@ -61,23 +54,21 @@ pub struct StagedExtensionCandidate {
 }
 
 impl StagedExtensionCandidate {
-    /// Remove the temporary extracted staging directory when backed by a zip.
     pub fn cleanup(&self) {
-        if self.cleanup_staging
-            && self.staging_dir.exists()
-            && let Err(e) = fs_guard::remove_dir_all(&self.staging_dir)
-        {
-            tracing::warn!(
-                path = %self.staging_dir.display(),
-                "failed cleaning staged extension directory: {e:#}"
-            );
+        if self.cleanup_staging {
+            cleanup_staging_dir(&self.staging_dir);
         }
     }
 }
 
-/// Scan `<data>/extensions/` and merge persisted `grants.json`, `.pending/`
-/// upgrades, enabled IDs, kill-switch auto-disabled IDs, and `--safe-mode`
-/// suppression state.
+fn cleanup_staging_dir(dir: &Path) {
+    if dir.exists()
+        && let Err(e) = fs_guard::remove_dir_all(dir)
+    {
+        tracing::warn!(path = %dir.display(), "failed cleaning staged extension dir: {e:#}");
+    }
+}
+
 pub fn list_installed_extensions(
     consent: &ConsentStore,
     enabled_ids: &[String],
@@ -89,10 +80,7 @@ pub fn list_installed_extensions(
         return Vec::new();
     };
     if root_meta.file_type().is_symlink() || !root_meta.file_type().is_dir() {
-        tracing::warn!(
-            path = %root.display(),
-            "ignoring symlinked or non-directory extensions root"
-        );
+        tracing::warn!(path = %root.display(), "ignoring symlinked or non-directory extensions root");
         return Vec::new();
     }
     if !suppressed {
@@ -101,10 +89,8 @@ pub fn list_installed_extensions(
     let Ok(entries) = std::fs::read_dir(&root) else {
         return Vec::new();
     };
-
     let enabled_set: HashSet<&str> = enabled_ids.iter().map(String::as_str).collect();
     let auto_set: HashSet<&str> = auto_disabled_ids.iter().map(String::as_str).collect();
-
     let mut out = Vec::new();
     for entry in entries.flatten() {
         let dir = entry.path();
@@ -115,29 +101,18 @@ pub fn list_installed_extensions(
             continue;
         }
         let file_name = entry.file_name();
-        let Some(dir_name) = file_name.to_str() else {
+        let Some(dir_name) = file_name.to_str().filter(|n| !n.starts_with('.')) else {
             continue;
         };
-        if dir_name.starts_with('.') {
-            continue;
-        }
         let (manifest, bundle) = match load_extension_dir(&dir) {
             Ok(loaded) => loaded,
             Err(e) => {
-                tracing::warn!(
-                    path = %dir.display(),
-                    "skipping invalid installed extension directory: {e:#}"
-                );
+                tracing::warn!(path = %dir.display(), "skipping invalid installed extension: {e:#}");
                 continue;
             }
         };
         if manifest.id != dir_name {
-            tracing::warn!(
-                path = %dir.display(),
-                manifest_id = %manifest.id,
-                dir_name,
-                "skipping installed extension whose manifest.id does not match its directory name"
-            );
+            tracing::warn!(path = %dir.display(), manifest_id = %manifest.id, dir_name, "skipping extension with mismatched directory name");
             continue;
         }
         let bundle_sha256 = sha256_hex(bundle.as_bytes());
@@ -155,7 +130,6 @@ pub fn list_installed_extensions(
         };
         let enabled = enabled_set.contains(manifest.id.as_str());
         let auto_disabled = auto_set.contains(manifest.id.as_str());
-
         let status = if suppressed {
             ExtensionStatus::Suppressed
         } else if auto_disabled {
@@ -173,7 +147,6 @@ pub fn list_installed_extensions(
         } else {
             ExtensionStatus::Disabled
         };
-
         out.push(InstalledExtensionInfo {
             manifest,
             bundle_dir: dir,
@@ -190,8 +163,6 @@ pub fn list_installed_extensions(
     out
 }
 
-/// Inspect a local extension folder or `.irori-ext.zip` archive into a
-/// validated [`StagedExtensionCandidate`] ready for consent review.
 pub fn inspect_local_extension(
     source_path: &Path,
     consent: &ConsentStore,
@@ -201,27 +172,19 @@ pub fn inspect_local_extension(
     if meta.file_type().is_symlink() {
         bail!("symlinks are not supported as extension sources");
     }
-
     let (staging_dir, cleanup_staging) = if meta.is_dir() {
         (source_path.to_path_buf(), false)
     } else if meta.is_file() {
-        let staging_parent = consent
+        let parent = consent
             .layout()
             .cache_dir
             .join("extensions")
             .join(".staging");
-        std::fs::create_dir_all(&staging_parent)
-            .with_context(|| format!("create staging root {}", staging_parent.display()))?;
-        let dest = staging_parent.join(format!("ext-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&parent)
+            .with_context(|| format!("create staging root {}", parent.display()))?;
+        let dest = parent.join(format!("ext-{}", uuid::Uuid::new_v4()));
         if let Err(err) = extract_extension_zip(source_path, &dest) {
-            if dest.exists()
-                && let Err(clean_err) = fs_guard::remove_dir_all(&dest)
-            {
-                tracing::warn!(
-                    path = %dest.display(),
-                    "failed cleaning staging dir after zip error: {clean_err:#}"
-                );
-            }
+            cleanup_staging_dir(&dest);
             return Err(err);
         }
         (dest, true)
@@ -231,30 +194,20 @@ pub fn inspect_local_extension(
             source_path.display()
         );
     };
-
-    let (manifest, bundle, existing) =
-        match load_extension_dir(&staging_dir).and_then(|(manifest, bundle)| {
-            let existing = consent.read_grant(&manifest.id)?;
-            Ok((manifest, bundle, existing))
-        }) {
-            Ok(loaded) => loaded,
-            Err(err) => {
-                if cleanup_staging
-                    && staging_dir.exists()
-                    && let Err(clean_err) = fs_guard::remove_dir_all(&staging_dir)
-                {
-                    tracing::warn!(
-                        path = %staging_dir.display(),
-                        "failed cleaning staging dir after manifest error: {clean_err:#}"
-                    );
-                }
-                return Err(err);
+    let (manifest, bundle, existing) = match load_extension_dir(&staging_dir)
+        .and_then(|(m, b)| Ok((m.clone(), b, consent.read_grant(&m.id)?)))
+    {
+        Ok(loaded) => loaded,
+        Err(err) => {
+            if cleanup_staging {
+                cleanup_staging_dir(&staging_dir);
             }
-        };
+            return Err(err);
+        }
+    };
     let sha = sha256_hex(bundle.as_bytes());
     let is_upgrade = existing.is_some();
     let report = ExtensionConsentReport::build(&manifest, sha, existing.as_ref());
-
     Ok(StagedExtensionCandidate {
         staging_dir,
         cleanup_staging,
@@ -263,22 +216,19 @@ pub fn inspect_local_extension(
     })
 }
 
-/// Validate and safely extract an `.irori-ext.zip` archive into `dest_dir`,
-/// enforcing entry count caps, unpacked byte caps, path traversal checks, and
-/// symlink rejection via `archive_guard`.
 pub fn extract_extension_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
     extract_checked(zip_path, dest_dir, false)
 }
 
-/// Stage already authenticated archive bytes under private temporary paths.
-/// The strict profile used by the hub also rejects local IDs and invalid versions.
 pub fn inspect_catalog_archive(
     bytes: &[u8],
     consent: &ConsentStore,
 ) -> Result<(StagedExtensionCandidate, tempfile::TempDir)> {
     let dir = tempfile::tempdir()?;
-    let zip = dir.path().join("candidate.irori-ext.zip");
-    let dest = dir.path().join("source");
+    let (zip, dest) = (
+        dir.path().join("candidate.irori-ext.zip"),
+        dir.path().join("source"),
+    );
     std::fs::write(&zip, bytes)?;
     extract_checked(&zip, &dest, true)?;
     let mut candidate = inspect_local_extension(&dest, consent)?;
@@ -298,7 +248,6 @@ fn extract_checked(zip_path: &Path, dest_dir: &Path, hub: bool) -> Result<()> {
             .unwrap_or_else(|| "extension archive failed validation".into());
         bail!("{first_err}");
     }
-
     let file = std::fs::File::open(zip_path)
         .with_context(|| format!("open extension archive {}", zip_path.display()))?;
     let mut archive = ZipArchive::new(file)
@@ -311,7 +260,6 @@ fn extract_checked(zip_path: &Path, dest_dir: &Path, hub: bool) -> Result<()> {
     }
     std::fs::create_dir_all(dest_dir)
         .with_context(|| format!("create staging dir {}", dest_dir.display()))?;
-
     let mut total_bytes: u64 = 0;
     for ix in 0..archive.len() {
         let mut entry = archive.by_index(ix)?;
@@ -337,9 +285,8 @@ fn extract_checked(zip_path: &Path, dest_dir: &Path, hub: bool) -> Result<()> {
         }
         let remaining = MAX_EXT_ARCHIVE_UNPACKED_BYTES.saturating_sub(total_bytes);
         let mut buf = Vec::new();
-        let read_limit = remaining.saturating_add(1);
         (&mut entry)
-            .take(read_limit)
+            .take(remaining.saturating_add(1))
             .read_to_end(&mut buf)
             .with_context(|| format!("read archive entry {raw_name}"))?;
         total_bytes = total_bytes.saturating_add(buf.len() as u64);

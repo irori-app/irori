@@ -54,10 +54,10 @@ pub use hooks::{
 };
 pub use host_api::{
     ConfinedFsCapability, ConfinedFsPolicy, ExtensionStorageLayout, FsDirEntry, FsReadResult,
-    FsStatResult, HostCapabilities, KV_PAGE_SIZE, KvStore, MAX_FS_LIST_ENTRIES, MAX_FS_READ_BYTES,
-    MAX_KV_DB_BYTES, MediatedHttpRequest, MediatedHttpResponse, OptionalPermissionPrompt,
-    SecretsStore, SettingsResolver, UninstallSummary, build_mediated_http_client, mediated_fetch,
-    sanitize_error_message,
+    FsStatResult, HostCapabilities, KV_PAGE_SIZE, KvStore, LaunchConfirmHook, MAX_FS_LIST_ENTRIES,
+    MAX_FS_READ_BYTES, MAX_KV_DB_BYTES, MediatedHttpRequest, MediatedHttpResponse,
+    OptionalPermissionPrompt, SecretsStore, SettingsResolver, UninstallSummary,
+    build_mediated_http_client, mediated_fetch, sanitize_error_message,
 };
 pub use inventory::{
     ExtensionStatus, InstalledExtensionInfo, StagedExtensionCandidate, extract_extension_zip,

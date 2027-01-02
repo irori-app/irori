@@ -1,4 +1,6 @@
 use super::*;
+use irori_core::Runner;
+use std::sync::Arc;
 
 fn demo(app: &str) -> GameInfo {
     GameInfo {
@@ -62,26 +64,7 @@ fn limits_and_edit_validation_are_strict() {
 }
 
 fn full_scopes() -> ExtensionScopes {
-    ExtensionScopes {
-        read_games: true,
-        read_playtime: true,
-        read_activity: true,
-        read_art: true,
-        read_notes: true,
-        read_paths: true,
-        read_hidden: true,
-        write_status: true,
-        write_categories: true,
-        write_structure: true,
-        write_metadata: true,
-        write_favourite: true,
-        write_rating: true,
-        write_notes: true,
-        write_achievements: true,
-        write_unlocks: true,
-        write_playtime: true,
-        write_hidden: true,
-    }
+    ExtensionScopes::from_bits(u16::MAX, u16::MAX)
 }
 
 fn init_test_paths() {
@@ -118,7 +101,7 @@ fn query_hidden_pin_lock_apply_batch_undo_structure_sessions_and_live_achievemen
             lib_ref,
             ScopedRequest {
                 source: "ext.test",
-                scopes: &scopes,
+                scopes,
                 method,
                 params,
                 hash: hash_fn,
@@ -236,7 +219,7 @@ fn query_hidden_pin_lock_apply_batch_undo_structure_sessions_and_live_achievemen
             &lib,
             ScopedRequest {
                 source: "ext.other",
-                scopes: &scopes,
+                scopes,
                 method: "host.smart_categories.delete",
                 params: json!({"id": sc_id}),
                 hash: hash_fn,

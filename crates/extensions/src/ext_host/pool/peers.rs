@@ -47,9 +47,7 @@ impl ExtRunState {
     fn begin(&self, caller: &str, inv: Option<&str>) -> std::result::Result<(), RpcError> {
         let mut st = self.inner.lock();
         if inv.is_some_and(|i| st.callee_invs.contains(i)) {
-            return Err(error(
-                "nested host.ext.run calls are forbidden (max depth 1)",
-            ));
+            return Err(error("nested host.ext.run forbidden (max depth 1)"));
         }
         if st.active_callers.contains(caller) {
             return Err(error("at most one concurrent host.ext.run per caller"));
@@ -118,10 +116,7 @@ fn error(msg: &str) -> RpcError {
 
 impl ExtensionManifest {
     pub(crate) fn validate_peers(&self) -> Result<()> {
-        ensure!(
-            self.permissions.peers.len() <= 8,
-            "too many optional extension links"
-        );
+        ensure!(self.permissions.peers.len() <= 8, "too many peer links");
         let mut seen = BTreeSet::new();
         for link in &self.permissions.peers {
             let Some((id, ver)) = link.split_once('@') else {
@@ -146,10 +141,7 @@ impl ExtensionManifest {
                 let (id, req) = spec
                     .split_once('@')
                     .map_or((spec.as_str(), None), |(i, r)| (i, Some(r)));
-                ensure!(
-                    valid_peer_id(id) && self.id != id,
-                    "invalid or self-referencing extension peer '{spec}'"
-                );
+                ensure!(valid_peer_id(id) && self.id != id, "invalid peer '{spec}'");
                 if let Some(r) = req {
                     let norm = if r.bytes().all(|b| b.is_ascii_digit()) {
                         format!("^{r}.0.0")
@@ -158,7 +150,7 @@ impl ExtensionManifest {
                     };
                     ensure!(
                         semver::VersionReq::parse(&norm).is_ok(),
-                        "invalid semver constraint in '{spec}'"
+                        "invalid semver '{spec}'"
                     );
                 }
             }
@@ -221,7 +213,7 @@ impl Registry {
         let topic = args
             .topic
             .filter(|s| valid_topic(s))
-            .ok_or_else(|| error("invalid peer topic"))?;
+            .ok_or_else(|| error("invalid topic"))?;
         let msgs = &mut self.messages.0;
         match method {
             "host.peers.publish" => {
@@ -296,8 +288,7 @@ fn handle_legacy_peer(
     method: &str,
     params: Value,
 ) -> Result<Value, RpcError> {
-    let args: Input =
-        serde_json::from_value(params).map_err(|_| error("invalid peer arguments"))?;
+    let args: Input = serde_json::from_value(params).map_err(|_| error("invalid peer args"))?;
     let pool = env
         .pool
         .upgrade()
@@ -305,11 +296,11 @@ fn handle_legacy_peer(
     if env.suppressed.load(Ordering::Acquire) || !env.active(&ctx.key.ext_id) {
         return Err(error("inactive extension"));
     }
-    let peer_active = env.active(&args.peer);
+    let active = env.active(&args.peer);
     pool.state
         .lock()
         .registered
-        .exchange(ctx, method, args, peer_active)
+        .exchange(ctx, method, args, active)
 }
 
 async fn dispatch_ext_call(
@@ -343,8 +334,8 @@ fn handle_ext_capabilities(
         .get("extension")
         .and_then(Value::as_str)
         .ok_or_else(|| error("missing 'extension'"))?;
-    let perms = &ctx.manifest.permissions.extensions;
-    let ver_req = [&perms.read, &perms.run, &perms.topics]
+    let p = &ctx.manifest.permissions.extensions;
+    let ver_req = [&p.read, &p.run, &p.topics]
         .into_iter()
         .flat_map(|v| v.iter())
         .find_map(|s| match s.split_once('@') {
@@ -352,7 +343,7 @@ fn handle_ext_capabilities(
             None if s == target => Some(None),
             _ => None,
         })
-        .ok_or_else(|| error("not permitted to inspect target extension"))?;
+        .ok_or_else(|| error("not permitted to inspect target"))?;
     let Some(tm) = env
         .active(target)
         .then(|| pool.registered_manifest(&WorkerKey::default_slot(target)))
@@ -372,9 +363,7 @@ fn handle_ext_capabilities(
     Ok(json!({
         "available": true,
         "compatible": ver_req.is_none_or(|r| version_matches_req(&tm.version, r)),
-        "version": tm.version,
-        "exposed_data": exposed,
-        "exposed_commands": tm.permissions.exposed_commands,
+        "version": tm.version, "exposed_data": exposed, "exposed_commands": tm.permissions.exposed_commands,
     }))
 }
 
@@ -397,7 +386,7 @@ async fn handle_ext_run(
     }
     let args = params.get("args").cloned().unwrap_or(Value::Null);
     if serde_json::to_vec(&args).map_or(usize::MAX, |v| v.len()) > MAX_EXT_RUN_ARGS_BYTES {
-        return Err(error("host.ext.run args exceed 2 KiB limit"));
+        return Err(error("host.ext.run args > 2 KiB"));
     }
     if !env.active(target) {
         return Err(error("target extension unavailable"));
@@ -420,7 +409,7 @@ async fn handle_ext_run(
     let caller_inv = params.get("_invocation_id").and_then(Value::as_str);
     env.ext_run.begin(&ctx.key.ext_id, caller_inv)?;
     let _caller_guard = ScopeGuard(Arc::clone(&env.ext_run), ctx.key.ext_id.clone(), false);
-    let acquired = pool
+    let acq = pool
         .acquire_worker(&WorkerKey::default_slot(target), &CancellationToken::new())
         .await
         .map_err(|e| error(&format!("target worker unavailable: {e:#}")))?;
@@ -436,7 +425,7 @@ async fn handle_ext_run(
             .has_valid(&ctx.key.ext_id, caller_inv)
             .then(|| c.gestures().grant(target, &callee_inv))
     });
-    let _budget = acquired.handle.client.begin_invocation(&callee_inv);
+    let _budget = acq.handle.client.begin_invocation(&callee_inv);
     let rpc_params = super::super::wire::build_invoke_params(
         target,
         "command.run",
@@ -445,7 +434,7 @@ async fn handle_ext_run(
         Some(EXT_RUN_TIMEOUT_MS),
         &callee_inv,
     );
-    let raw = acquired
+    let raw = acq
         .handle
         .client
         .call(
@@ -456,10 +445,10 @@ async fn handle_ext_run(
         .await
         .map_err(|e| error(&format!("host.ext.run failed: {e}")))?;
     let res = pool
-        .decode_hook(&acquired.handle, raw)
-        .map_err(|e| error(&format!("decode host.ext.run: {e:#}")))?;
+        .decode_hook(&acq.handle, raw)
+        .map_err(|e| error(&format!("decode ext.run: {e:#}")))?;
     if serde_json::to_vec(&res).map_or(usize::MAX, |v| v.len()) > MAX_EXT_RUN_RESULT_BYTES {
-        return Err(error("host.ext.run answer exceeds 64 KiB limit"));
+        return Err(error("host.ext.run answer > 64 KiB"));
     }
     Ok(res)
 }
@@ -477,7 +466,7 @@ fn handle_ext_emit(
         .ok_or_else(|| error("invalid topic"))?;
     let payload = params.get("payload").cloned().unwrap_or(Value::Null);
     if serde_json::to_vec(&payload).map_or(usize::MAX, |v| v.len()) > MAX_EXT_TOPIC_BYTES {
-        return Err(error("ext.emit payload exceeds 4 KiB limit"));
+        return Err(error("ext.emit payload > 4 KiB"));
     }
     let targets: Vec<ExtensionManifest> = pool
         .registered_manifests()

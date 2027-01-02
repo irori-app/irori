@@ -8,200 +8,55 @@ pub const MIN_BACKGROUND_PLAYING_SECS: u64 = 10;
 pub const MAX_BACKGROUND_PLAYING_SECS: u64 = 600;
 pub const MAX_NETWORK_RATE_PER_SEC: u32 = 10;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LibraryReadScope {
-    Games,
-    Playtime,
-    Activity,
-    Art,
-    Notes,
-    Paths,
-    Hidden,
-    Emulators,
+fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+    *v == T::default()
 }
 
-impl LibraryReadScope {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Games => "games",
-            Self::Playtime => "playtime",
-            Self::Activity => "activity",
-            Self::Art => "art",
-            Self::Notes => "notes",
-            Self::Paths => "paths",
-            Self::Hidden => "hidden",
-            Self::Emulators => "emulators",
+macro_rules! perm_group {
+    ($name:ident { $($field:ident : $ty:ty => $skip:literal),+ $(,)? }) => {
+        #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(default)]
+        pub struct $name {
+            $(#[serde(skip_serializing_if = $skip)] pub $field: $ty,)+
         }
-    }
+        impl $name { pub fn is_empty(&self) -> bool { is_default(self) } }
+    };
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LibraryWriteScope {
-    Status,
-    Categories,
-    Structure,
-    Metadata,
-    Favourite,
-    Rating,
-    Notes,
-    Achievements,
-    Unlocks,
-    Playtime,
-    Art,
-    Hidden,
-    CreateLocal,
-    Remove,
-}
-
-impl LibraryWriteScope {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Status => "status",
-            Self::Categories => "categories",
-            Self::Structure => "structure",
-            Self::Metadata => "metadata",
-            Self::Favourite => "favourite",
-            Self::Rating => "rating",
-            Self::Notes => "notes",
-            Self::Achievements => "achievements",
-            Self::Unlocks => "unlocks",
-            Self::Playtime => "playtime",
-            Self::Art => "art",
-            Self::Hidden => "hidden",
-            Self::CreateLocal => "create_local",
-            Self::Remove => "remove",
+macro_rules! str_enum {
+    ($(#[$meta:meta])* $name:ident { $($(#[$vm:meta])* $var:ident => $s:literal),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        $(#[$meta])*
+        pub enum $name { $($(#[$vm])* $var,)+ }
+        impl $name {
+            pub const fn as_str(self) -> &'static str { match self { $(Self::$var => $s,)+ } }
         }
-    }
+    };
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LaunchPermissions {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub observe: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub hook: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub veto: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub control: bool,
-}
-impl LaunchPermissions {
-    pub fn is_empty(&self) -> bool {
-        !(self.observe || self.hook || self.veto || self.control)
-    }
-}
+str_enum!(#[serde(rename_all = "snake_case")] LibraryReadScope {
+    Games => "games", Playtime => "playtime", Activity => "activity", Art => "art",
+    Notes => "notes", Paths => "paths", Hidden => "hidden", Emulators => "emulators",
+});
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BackgroundPermissions {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub every_secs: Option<u64>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub while_playing: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub playing_secs: Option<u64>,
-}
-impl BackgroundPermissions {
-    pub fn is_empty(&self) -> bool {
-        self.every_secs.is_none() && !self.while_playing && self.playing_secs.is_none()
-    }
-}
+str_enum!(#[serde(rename_all = "snake_case")] LibraryWriteScope {
+    Status => "status", Categories => "categories", Structure => "structure", Metadata => "metadata",
+    Favourite => "favourite", Rating => "rating", Notes => "notes", Achievements => "achievements",
+    Unlocks => "unlocks", Playtime => "playtime", Art => "art", Hidden => "hidden",
+    CreateLocal => "create_local", Remove => "remove",
+});
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PeerExtensionsPermissions {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub read: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub run: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub topics: Vec<String>,
-}
-impl PeerExtensionsPermissions {
-    pub fn is_empty(&self) -> bool {
-        self.read.is_empty() && self.run.is_empty() && self.topics.is_empty()
-    }
-}
+str_enum!(#[serde(rename_all = "kebab-case")] #[derive(Default)] TlsPolicy {
+    #[default] System => "system", PinFirstUse => "pin-first-use",
+});
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UiPermissions {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub desktop: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub layout: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub notifications: bool,
-}
-impl UiPermissions {
-    pub fn is_empty(&self) -> bool {
-        !(self.desktop || self.layout || self.notifications)
-    }
-}
+str_enum!(#[serde(rename_all = "snake_case")] FilePickKind { File => "file", Folder => "folder" });
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TlsPolicy {
-    #[default]
-    System,
-    PinFirstUse,
-}
-impl TlsPolicy {
-    fn is_system(&self) -> bool {
-        *self == Self::System
-    }
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::System => "system",
-            Self::PinFirstUse => "pin-first-use",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetworkPermissions {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rate_per_sec: Option<u32>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub cookies: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub local_origins_from: Vec<String>,
-    #[serde(default, skip_serializing_if = "TlsPolicy::is_system")]
-    pub tls_policy: TlsPolicy,
-}
-impl NetworkPermissions {
-    pub fn is_empty(&self) -> bool {
-        self.rate_per_sec.is_none()
-            && !self.cookies
-            && self.local_origins_from.is_empty()
-            && self.tls_policy == TlsPolicy::System
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum FilePickKind {
-    File,
-    Folder,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum FileAccess {
-    #[serde(rename = "read")]
-    Read,
-    #[serde(rename = "read-write")]
-    ReadWrite,
-    #[serde(rename = "read+trash")]
-    ReadTrash,
-}
-impl FileAccess {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Read => "read",
-            Self::ReadWrite => "read-write",
-            Self::ReadTrash => "read+trash",
-        }
-    }
-}
+str_enum!(FileAccess {
+    #[serde(rename = "read")] Read => "read",
+    #[serde(rename = "read-write")] ReadWrite => "read-write",
+    #[serde(rename = "read+trash")] ReadTrash => "read+trash",
+});
 
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -218,10 +73,19 @@ impl FileGrantTarget {
     pub const fn is_parent(self) -> bool {
         matches!(self, Self::Parent)
     }
-    fn is_default(&self) -> bool {
+    fn is_not_parent(&self) -> bool {
         !self.is_parent()
     }
 }
+
+perm_group!(LaunchPermissions { observe: bool => "std::ops::Not::not", hook: bool => "std::ops::Not::not", veto: bool => "std::ops::Not::not", control: bool => "std::ops::Not::not" });
+perm_group!(UiPermissions { desktop: bool => "std::ops::Not::not", layout: bool => "std::ops::Not::not", notifications: bool => "std::ops::Not::not" });
+perm_group!(AuthPermissions { web_login: bool => "std::ops::Not::not", oauth: bool => "std::ops::Not::not" });
+perm_group!(ImagesPermissions { palette: bool => "std::ops::Not::not", render: bool => "std::ops::Not::not" });
+perm_group!(BackgroundPermissions { every_secs: Option<u64> => "Option::is_none", while_playing: bool => "std::ops::Not::not", playing_secs: Option<u64> => "Option::is_none" });
+perm_group!(PeerExtensionsPermissions { read: Vec<String> => "Vec::is_empty", run: Vec<String> => "Vec::is_empty", topics: Vec<String> => "Vec::is_empty" });
+perm_group!(NetworkPermissions { rate_per_sec: Option<u32> => "Option::is_none", cookies: bool => "std::ops::Not::not", local_origins_from: Vec<String> => "Vec::is_empty", tls_policy: TlsPolicy => "is_default" });
+perm_group!(FilesPermissions { picks: Vec<FilePickPermission> => "Vec::is_empty", export: bool => "std::ops::Not::not" });
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FilePickPermission {
@@ -229,7 +93,7 @@ pub struct FilePickPermission {
     pub kind: FilePickKind,
     pub access: FileAccess,
     pub purpose: String,
-    #[serde(default, skip_serializing_if = "FileGrantTarget::is_default")]
+    #[serde(default, skip_serializing_if = "FileGrantTarget::is_not_parent")]
     pub grant: FileGrantTarget,
 }
 impl FilePickPermission {
@@ -243,123 +107,74 @@ impl FilePickPermission {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FilesPermissions {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub picks: Vec<FilePickPermission>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub export: bool,
-}
-impl FilesPermissions {
-    pub fn is_empty(&self) -> bool {
-        self.picks.is_empty() && !self.export
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AuthPermissions {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub web_login: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub oauth: bool,
-}
-impl AuthPermissions {
-    pub fn is_empty(&self) -> bool {
-        !(self.web_login || self.oauth)
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ImagesPermissions {
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub palette: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub render: bool,
-}
-impl ImagesPermissions {
-    pub fn is_empty(&self) -> bool {
-        !(self.palette || self.render)
-    }
-}
-
 /// Default-deny capability manifest matching `crates/ext-host/src/manifest.rs`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ExtensionPermissions {
-    #[serde(default)]
     pub hosts: Vec<String>,
-    #[serde(default)]
     pub library_read: bool,
-    #[serde(default)]
     pub metadata_write: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub library_write: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub collections_read: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub collections_write: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub achievements_read: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub achievements_write: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions_read: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions_write: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub downloads_read: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub downloads_control: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub game_events: bool,
-    #[serde(default)]
     pub pre_launch_hook: bool,
-    #[serde(default)]
     pub store_adapter: bool,
-    #[serde(default)]
     pub ui_slots: Vec<String>,
-    #[serde(default)]
     pub kv: bool,
-    #[serde(default)]
     pub secrets: bool,
-    #[serde(default)]
     pub fs_read_roots: Vec<String>,
-    #[serde(default)]
     pub launch_uri_schemes: Vec<String>,
-    #[serde(default)]
     pub multi_account: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub peers: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub library_read_scopes: Vec<LibraryReadScope>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub library_write_scopes: Vec<LibraryWriteScope>,
-    #[serde(default, skip_serializing_if = "LaunchPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub launch: LaunchPermissions,
-    #[serde(default, skip_serializing_if = "BackgroundPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub background: BackgroundPermissions,
-    #[serde(default, skip_serializing_if = "PeerExtensionsPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub extensions: PeerExtensionsPermissions,
-    #[serde(default, skip_serializing_if = "UiPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub ui: UiPermissions,
-    #[serde(default, skip_serializing_if = "NetworkPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub network: NetworkPermissions,
-    #[serde(default, skip_serializing_if = "FilesPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub files: FilesPermissions,
-    #[serde(default, skip_serializing_if = "AuthPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub auth: AuthPermissions,
-    #[serde(default, skip_serializing_if = "ImagesPermissions::is_empty")]
+    #[serde(skip_serializing_if = "is_default")]
     pub images: ImagesPermissions,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub system_hardware: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub optional_permissions: Vec<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub contributes_uri: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exposed_commands: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<crate::PublishedDataKeySpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub settings_schema: Option<Box<crate::ExtensionSettingsSchema>>,
 }
 
@@ -372,28 +187,21 @@ impl ExtensionPermissions {
                 _ => false,
             }
     }
-
     pub fn has_any_library_read(&self) -> bool {
         self.library_read || !self.library_read_scopes.is_empty()
     }
-
     pub fn has_library_write(&self, scope: LibraryWriteScope) -> bool {
-        if self.library_write_scopes.contains(&scope) {
-            return true;
-        }
-        if !self.has_library_read(LibraryReadScope::Games) {
-            return false;
-        }
-        match scope {
-            LibraryWriteScope::Favourite | LibraryWriteScope::Rating => self.library_write,
-            LibraryWriteScope::Metadata => self.metadata_write,
-            LibraryWriteScope::Categories => self.collections_write,
-            LibraryWriteScope::Playtime => self.sessions_write,
-            LibraryWriteScope::Achievements => self.achievements_write,
-            _ => false,
-        }
+        self.library_write_scopes.contains(&scope)
+            || (self.has_library_read(LibraryReadScope::Games)
+                && match scope {
+                    LibraryWriteScope::Favourite | LibraryWriteScope::Rating => self.library_write,
+                    LibraryWriteScope::Metadata => self.metadata_write,
+                    LibraryWriteScope::Categories => self.collections_write,
+                    LibraryWriteScope::Playtime => self.sessions_write,
+                    LibraryWriteScope::Achievements => self.achievements_write,
+                    _ => false,
+                })
     }
-
     pub fn can_observe_launch(&self) -> bool {
         self.launch.observe || (self.game_events && self.library_read)
     }
@@ -428,63 +236,59 @@ impl ExtensionPermissions {
     }
 
     pub fn validate_extended(&self) -> Result<()> {
-        if let Some(every) = self.background.every_secs {
-            ensure!(
-                every >= MIN_BACKGROUND_EVERY_SECS,
-                "background.every_secs < {MIN_BACKGROUND_EVERY_SECS}"
-            );
-        }
-        if let Some(p) = self.background.playing_secs {
-            ensure!(
-                (MIN_BACKGROUND_PLAYING_SECS..=MAX_BACKGROUND_PLAYING_SECS).contains(&p),
-                "background.playing_secs must be {MIN_BACKGROUND_PLAYING_SECS}..={MAX_BACKGROUND_PLAYING_SECS}"
-            );
-        }
-        if let Some(r) = self.network.rate_per_sec {
-            ensure!(
-                (1..=MAX_NETWORK_RATE_PER_SEC).contains(&r),
-                "network.rate_per_sec must be 1..={MAX_NETWORK_RATE_PER_SEC}"
-            );
-        }
+        ensure!(
+            self.background
+                .every_secs
+                .is_none_or(|e| e >= MIN_BACKGROUND_EVERY_SECS),
+            "background.every_secs < {MIN_BACKGROUND_EVERY_SECS}"
+        );
+        ensure!(
+            self.background
+                .playing_secs
+                .is_none_or(
+                    |p| (MIN_BACKGROUND_PLAYING_SECS..=MAX_BACKGROUND_PLAYING_SECS).contains(&p)
+                ),
+            "invalid background.playing_secs"
+        );
+        ensure!(
+            self.network
+                .rate_per_sec
+                .is_none_or(|r| (1..=MAX_NETWORK_RATE_PER_SEC).contains(&r)),
+            "invalid network.rate_per_sec"
+        );
         ensure!(self.files.picks.len() <= 16, "files.picks max 16");
         let mut pick_ids = std::collections::BTreeSet::new();
-        for pick in &self.files.picks {
+        for p in &self.files.picks {
             ensure!(
-                crate::identifier(&pick.id) && pick_ids.insert(&pick.id),
-                "duplicate/invalid files.picks id"
-            );
-            ensure!(
-                !pick.purpose.trim().is_empty()
-                    && pick.purpose.chars().count() <= 160
-                    && !pick.purpose.chars().any(char::is_control),
-                "invalid files.picks purpose"
-            );
-            ensure!(
-                !pick.grant.is_parent() || pick.kind == FilePickKind::File,
-                "grant='parent' requires kind='file'"
+                crate::identifier(&p.id)
+                    && pick_ids.insert(&p.id)
+                    && !p.purpose.trim().is_empty()
+                    && p.purpose.chars().count() <= 160
+                    && !p.purpose.chars().any(char::is_control)
+                    && (!p.grant.is_parent() || p.kind == FilePickKind::File),
+                "invalid files.picks entry"
             );
         }
         ensure!(
-            self.optional_permissions.len() <= 32,
-            "optional_permissions max 32"
+            self.optional_permissions.len() <= 32
+                && self
+                    .optional_permissions
+                    .iter()
+                    .all(|k| (1..=64).contains(&k.len())
+                        && k.bytes()
+                            .all(|b| b.is_ascii_alphanumeric()
+                                || matches!(b, b'.' | b'_' | b'-' | b':'))),
+            "invalid optional_permissions"
         );
-        for k in &self.optional_permissions {
-            ensure!(
-                (1..=64).contains(&k.len())
-                    && k.bytes().all(
-                        |b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':')
-                    ),
-                "invalid optional permission '{k}'"
-            );
-        }
         crate::validate_data_specs(&self.data)?;
         if let Some(schema) = &self.settings_schema {
             schema.validate()?;
         }
-        ensure!(self.exposed_commands.len() <= 32, "exposed_commands max 32");
-        for cmd in &self.exposed_commands {
-            ensure!(crate::identifier(cmd), "invalid exposed command '{cmd}'");
-        }
+        ensure!(
+            self.exposed_commands.len() <= 32
+                && self.exposed_commands.iter().all(|c| crate::identifier(c)),
+            "invalid exposed_commands"
+        );
         Ok(())
     }
 }

@@ -1,4 +1,4 @@
-//! A broken installation affects every worker. Never charge it to a bundle.
+//! A broken installation affects every worker; never charge it to a bundle.
 use super::factory::{SpawnedWorker, shutdown_sandboxed_process, spawn_worker_for_probe};
 use super::*;
 use std::path::Path;
@@ -64,7 +64,7 @@ async fn boot(path: Result<PathBuf>) -> Result<(SpawnedWorker, &'static str)> {
     check_file(&path).await?;
     let (worker, isolation) =
         match spawn_worker_for_probe(&path, &crate::sandbox::SandboxProbe::detect()).await {
-            Ok(worker) => worker,
+            Ok(w) => w,
             Err(e) => {
                 let reason = check_file(&path).await.err().unwrap_or_else(|| {
                     match e.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
@@ -75,7 +75,6 @@ async fn boot(path: Result<PathBuf>) -> Result<(SpawnedWorker, &'static str)> {
                 return Err(e.context(reason));
             }
         };
-    // No untrusted bundle has been loaded at this point.
     let reply = worker
         .client
         .call("ping", serde_json::json!({}), Duration::from_secs(3))
@@ -89,15 +88,16 @@ async fn boot(path: Result<PathBuf>) -> Result<(SpawnedWorker, &'static str)> {
     close(worker).await;
     Err(HostFailure::Protocol.into())
 }
+
 async fn close(worker: SpawnedWorker) {
     worker.client.close();
     if let Some(child) = worker.child {
         shutdown_sandboxed_process(child).await;
     }
 }
+
 impl Health {
     pub(super) async fn start(&self, path: Result<PathBuf>, force: bool) -> Result<SpawnedWorker> {
-        // Only startup is serialized. Concurrent calls to live workers bypass this gate.
         let _checking = self.checking.lock().await;
         if !force
             && let Some((reason, when)) = *self.fault.lock()
@@ -115,41 +115,34 @@ impl Health {
                 .copied()
                 .unwrap_or(HostFailure::Startup);
             if state.map(|s| s.0) != Some(reason) {
-                tracing::warn!(%reason,"extension runtime unavailable");
+                tracing::warn!(%reason, "extension runtime unavailable");
             }
             *state = Some((reason, Instant::now()));
         } else if state.take().is_some()
             && let Some(signal) = self.recovery.get()
         {
-            // Both a manual retry and the next successful lazy startup can
-            // release pending work. No worker or timer is needed to wait.
             drop(state);
             signal.notify_one();
         }
         result
     }
 }
+
 impl ExtHostManager {
-    /// Register the backend queue once, without retaining the backend itself.
     pub fn notify_on_recovery(&self, signal: Arc<tokio::sync::Notify>) {
         self.health.recovery.get_or_init(|| signal);
     }
-
-    /// Last known installation error. Never touches disk.
     pub fn host_failure(&self) -> Option<HostFailure> {
         self.health.fault.lock().map(|s| s.0)
     }
-    /// Inspect the sibling file only. Does not load extension code.
     pub async fn check_installation(&self) -> Result<()> {
         Ok(check_file(&self.resolve_binary()?).await?)
     }
-    /// CLI-only probe. Report which launcher actually answered the handshake.
     pub(crate) async fn probe_mode(&self) -> Result<&'static str> {
         let (worker, mode) = boot(self.resolve_binary()).await?;
         close(worker).await;
         Ok(mode)
     }
-    /// User-triggered probe. Never executes a project or consumes a grant.
     pub async fn check_host(&self) -> Result<()> {
         if self.is_suppressed() {
             anyhow::bail!("extensions are suppressed in safe mode");

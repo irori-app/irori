@@ -1,9 +1,4 @@
-//! Mediated `host.secrets.*` storage isolated strictly per `(ext_id, slot_id)`
-//! and encrypted at rest via `irori-secrets`.
-//!
-//! For multi-account store extensions, `secrets.json` lives inside
-//! `SlotDirs.config` so `MultiAccountStore::remove_slot_dirs` wipes it
-//! automatically on account logout.
+//! Mediated `host.secrets.*` storage isolated per `(ext_id, slot_id)` via `irori-secrets`.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -16,11 +11,8 @@ use serde::{Deserialize, Serialize};
 use super::ExtensionStorageLayout;
 use crate::ext_host::WorkerKey;
 
-/// Maximum secret key length in bytes.
 pub const MAX_SECRET_KEY_BYTES: usize = 128;
-/// Maximum secret value length in bytes (64 KiB).
 pub const MAX_SECRET_VALUE_BYTES: usize = 64 * 1024;
-/// Maximum distinct secret entries per `(ext_id, slot_id)`.
 pub const MAX_SECRET_ENTRIES: usize = 64;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -31,7 +23,6 @@ struct SecretEnvelope {
     entries: BTreeMap<String, String>,
 }
 
-/// Per-`(ext_id, slot_id)` secret vault backed by `irori-secrets`.
 pub struct SecretsStore {
     layout: Arc<ExtensionStorageLayout>,
     io_lock: Mutex<()>,
@@ -45,60 +36,50 @@ impl SecretsStore {
         }
     }
 
-    /// Return the on-disk path of `secrets.json` for `worker`.
     pub fn secrets_path(&self, worker: &WorkerKey) -> PathBuf {
         self.layout.secrets_path(worker)
     }
 
-    /// Read a secret value for `(worker.ext_id, worker.slot_id)`.
     pub fn get(&self, worker: &WorkerKey, key: &str) -> Result<Option<String>> {
         validate_secret_key(key)?;
         let _guard = self.io_lock.lock();
-        let envelope = self.read_envelope(worker)?;
-        Ok(envelope.entries.get(key).cloned())
+        Ok(self.read_envelope(worker)?.entries.get(key).cloned())
     }
 
-    /// Store or update a secret value for `(worker.ext_id, worker.slot_id)`.
     pub fn set(&self, worker: &WorkerKey, key: &str, value: &str) -> Result<()> {
         validate_secret_key(key)?;
         if value.len() > MAX_SECRET_VALUE_BYTES {
             bail!("host.secrets value exceeds {MAX_SECRET_VALUE_BYTES} byte limit");
         }
         let _guard = self.io_lock.lock();
-        let mut envelope = self.read_envelope(worker)?;
-        if !envelope.entries.contains_key(key) && envelope.entries.len() >= MAX_SECRET_ENTRIES {
+        let mut env = self.read_envelope(worker)?;
+        if !env.entries.contains_key(key) && env.entries.len() >= MAX_SECRET_ENTRIES {
             bail!("host.secrets entry limit ({MAX_SECRET_ENTRIES}) reached for slot");
         }
-        envelope.entries.insert(key.to_owned(), value.to_owned());
-        self.write_envelope(worker, &envelope)
+        env.entries.insert(key.to_owned(), value.to_owned());
+        self.write_envelope(worker, &env)
     }
 
-    /// Delete a secret key for `(worker.ext_id, worker.slot_id)`.
     pub fn delete(&self, worker: &WorkerKey, key: &str) -> Result<bool> {
         validate_secret_key(key)?;
         let _guard = self.io_lock.lock();
-        let mut envelope = self.read_envelope(worker)?;
-        let removed = envelope.entries.remove(key).is_some();
+        let mut env = self.read_envelope(worker)?;
+        let removed = env.entries.remove(key).is_some();
         if removed {
-            self.write_envelope(worker, &envelope)?;
+            self.write_envelope(worker, &env)?;
         }
         Ok(removed)
     }
 
-    /// True when `key` exists for `(worker.ext_id, worker.slot_id)`.
     pub fn has(&self, worker: &WorkerKey, key: &str) -> Result<bool> {
         validate_secret_key(key)?;
         let _guard = self.io_lock.lock();
-        let envelope = self.read_envelope(worker)?;
-        Ok(envelope.entries.contains_key(key))
+        Ok(self.read_envelope(worker)?.entries.contains_key(key))
     }
 
-    /// List sorted secret key names for `(worker.ext_id, worker.slot_id)`.
-    /// Never returns secret values.
     pub fn list_keys(&self, worker: &WorkerKey) -> Result<Vec<String>> {
         let _guard = self.io_lock.lock();
-        let envelope = self.read_envelope(worker)?;
-        Ok(envelope.entries.into_keys().collect())
+        Ok(self.read_envelope(worker)?.entries.into_keys().collect())
     }
 
     fn read_envelope(&self, worker: &WorkerKey) -> Result<SecretEnvelope> {

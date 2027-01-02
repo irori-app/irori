@@ -11,13 +11,9 @@ use crate::ext_host::ExtHostManager;
 
 use super::{CollectionFilterInput, ExtensionCollectionResult};
 
-/// Per-extension deadline for `collection.filter` invocations (3 seconds).
 pub const COLLECTION_FILTER_TIMEOUT_MS: u64 = 3_000;
-/// Maximum dynamic collections accepted from a single extension.
 pub const MAX_COLLECTIONS_PER_EXTENSION: usize = 16;
-/// Maximum validated game keys accepted in a single extension collection.
 pub const MAX_GAMES_PER_COLLECTION: usize = 10_000;
-
 const MAX_COLLECTION_FIELD_CHARS: usize = 128;
 
 #[derive(Serialize)]
@@ -33,24 +29,12 @@ struct CollectionFilterWireGame<'a> {
 }
 
 impl ExtHostManager {
-    /// Evaluate enabled `collection.filter` extensions against `games`.
-    ///
-    /// Returns immediately with zero worker spawns when safe-mode suppression
-    /// is active, `cancel` is already cancelled, or no enabled extension
-    /// declares `library_read` permission. Each extension runs under a bounded
-    /// 3 s timeout in fail-open mode, capped at [`MAX_COLLECTIONS_PER_EXTENSION`]
-    /// collections and [`MAX_GAMES_PER_COLLECTION`] game keys per collection,
-    /// with returned IDs strictly filtered against `games`.
     pub async fn eval_collection_filters(
         &self,
         games: &[CollectionFilterInput],
         cancel: CancellationToken,
     ) -> Vec<ExtensionCollectionResult> {
-        if self.is_suppressed() || cancel.is_cancelled() {
-            return Vec::new();
-        }
-
-        if !self.has_collection_filters() {
+        if self.is_suppressed() || cancel.is_cancelled() || !self.has_collection_filters() {
             return Vec::new();
         }
         let Some((valid_keys, payload)) = build_filter_payload(games) else {
@@ -69,7 +53,6 @@ impl ExtHostManager {
             .await
     }
 
-    /// Avoid building a game snapshot for badges with broad legacy permissions.
     pub fn has_collection_filters(&self) -> bool {
         !self.subscribers("collection.filter").is_empty()
     }
@@ -81,26 +64,19 @@ impl ExtHostManager {
         )
     }
 
-    /// O(1) subscription check for a provider and slot without spawning a worker.
     pub fn is_slot_subscribed(&self, ext_id: &str, slot: &crate::ui_slot::UiSlotKind) -> bool {
         if self.is_suppressed() || self.is_auto_disabled(ext_id) {
             return false;
         }
         let slot_name = slot.as_str();
         let key = crate::ext_host::WorkerKey::default_slot(ext_id);
-        if let Some(subscribed) = self.registered_ui_slot(&key, slot_name.as_ref()) {
-            return subscribed;
+        if let Some(sub) = self.registered_ui_slot(&key, slot_name.as_ref()) {
+            return sub;
         }
-        let Some(store) = self.consent_store() else {
-            return false;
-        };
-        store
-            .read_grant(ext_id)
-            .ok()
-            .flatten()
-            .is_some_and(|grant| {
-                grant
-                    .granted_permissions
+        self.consent_store()
+            .and_then(|s| s.read_grant(ext_id).ok().flatten())
+            .is_some_and(|g| {
+                g.granted_permissions
                     .ui_slots
                     .iter()
                     .any(|s| s == slot_name.as_ref())
@@ -108,8 +84,6 @@ impl ExtHostManager {
     }
 }
 
-// Leave room for the JSON-RPC envelope. Count escaped wire bytes without
-// allocating an unbounded JSON string or sending incomplete game lists.
 struct Budget(usize);
 impl std::io::Write for Budget {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -128,10 +102,8 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> Option<(HashSet<Stri
     let mut budget = Budget(irori_helper_ipc::content_length_rpc::EXT_HOST_MAX_FRAME_BYTES - 4096);
     let mut valid_keys = HashSet::with_capacity(games.len());
     let mut wire_games = Vec::with_capacity(games.len());
-
     for game in games {
-        let runner = game.runner.trim();
-        let app_name = game.app_name.trim();
+        let (runner, app_name) = (game.runner.trim(), game.app_name.trim());
         if runner.is_empty() || app_name.is_empty() {
             continue;
         }
@@ -141,9 +113,9 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> Option<(HashSet<Stri
             key,
             runner,
             app_name,
-            title: game.title.as_str(),
-            genres: game.genres.as_slice(),
-            tags: game.tags.as_slice(),
+            title: &game.title,
+            genres: &game.genres,
+            tags: &game.tags,
             playtime_mins: game.playtime_mins,
             is_installed: game.is_installed,
         };
@@ -151,7 +123,6 @@ fn build_filter_payload(games: &[CollectionFilterInput]) -> Option<(HashSet<Stri
         budget.0 = budget.0.checked_sub(1)?;
         wire_games.push(row);
     }
-
     Some((valid_keys, json!({ "games": wire_games })))
 }
 
@@ -165,25 +136,21 @@ fn sanitize_field(raw: &str, max_chars: usize) -> Option<String> {
         })
         .collect();
     let trimmed = cleaned.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    Some(trimmed.chars().take(max_chars).collect())
+    (!trimmed.is_empty()).then(|| trimmed.chars().take(max_chars).collect())
 }
 
 fn extract_game_key(entry: &Value) -> Option<String> {
     match entry {
         Value::String(raw) => {
-            let trimmed = raw.trim();
-            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+            let t = raw.trim();
+            (!t.is_empty()).then(|| t.to_owned())
         }
         Value::Object(map) => {
-            let runner = map.get("runner").and_then(Value::as_str)?.trim();
-            let app_name = map.get("app_name").and_then(Value::as_str)?.trim();
-            if runner.is_empty() || app_name.is_empty() {
-                return None;
-            }
-            Some(format!("{runner}:{app_name}"))
+            let (r, a) = (
+                map.get("runner").and_then(Value::as_str)?.trim(),
+                map.get("app_name").and_then(Value::as_str)?.trim(),
+            );
+            (!r.is_empty() && !a.is_empty()).then(|| format!("{r}:{a}"))
         }
         _ => None,
     }
@@ -195,7 +162,7 @@ fn scalar(v: &Value) -> Option<Value> {
             if !s.trim().is_empty()
                 && s.chars().count() <= 48
                 && !s.chars().any(|c| {
-                    c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+                    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
                 }) =>
         {
             Some(v.clone())
@@ -204,6 +171,7 @@ fn scalar(v: &Value) -> Option<Value> {
         _ => None,
     }
 }
+
 fn parse_extension_collections(
     ext_id: &str,
     value: Value,
@@ -229,16 +197,13 @@ fn parse_extension_collections(
             return Vec::new();
         }
     };
-
-    let mut out = Vec::new();
-    let mut seen_ids = HashSet::new();
-
+    let (mut out, mut seen_ids) = (Vec::new(), HashSet::new());
     for item in raw_items {
         if out.len() >= MAX_COLLECTIONS_PER_EXTENSION {
             tracing::warn!(
                 ext_id,
                 cap = MAX_COLLECTIONS_PER_EXTENSION,
-                "truncating extension collections to per-extension cap"
+                "truncating extension collections to cap"
             );
             break;
         }
@@ -262,35 +227,26 @@ fn parse_extension_collections(
         else {
             continue;
         };
-
-        let raw_keys = obj
+        let (mut game_keys, mut seen_game_keys) = (Vec::new(), HashSet::new());
+        if let Some(entries) = obj
             .get("game_keys")
             .or_else(|| obj.get("games"))
             .or_else(|| obj.get("game_ids"))
-            .and_then(Value::as_array);
-
-        let mut game_keys = Vec::new();
-        let mut seen_game_keys = HashSet::new();
-        if let Some(entries) = raw_keys {
+            .and_then(Value::as_array)
+        {
             for entry in entries {
                 if game_keys.len() >= MAX_GAMES_PER_COLLECTION {
-                    tracing::warn!(
-                        ext_id,
-                        collection_id = %id,
-                        cap = MAX_GAMES_PER_COLLECTION,
-                        "truncating extension collection membership to cap"
-                    );
+                    tracing::warn!(ext_id, collection_id = %id, cap = MAX_GAMES_PER_COLLECTION, "truncating collection membership");
                     break;
                 }
-                let Some(candidate) = extract_game_key(entry) else {
-                    continue;
-                };
-                if valid_keys.contains(&candidate) && seen_game_keys.insert(candidate.clone()) {
-                    game_keys.push(candidate);
+                if let Some(cand) = extract_game_key(entry)
+                    && valid_keys.contains(&cand)
+                    && seen_game_keys.insert(cand.clone())
+                {
+                    game_keys.push(cand);
                 }
             }
         }
-
         let public = obj.get("public").and_then(Value::as_bool) == Some(true);
         let values = if public {
             obj.get("values")
@@ -330,15 +286,10 @@ fn parse_extension_collections(
                 .get("series")
                 .and_then(Value::as_array)
                 .filter(|v| v.len() <= 28)
-                .and_then(|v| {
-                    v.iter()
-                        .map(|x| u16::try_from(x.as_u64()?).ok())
-                        .collect::<Option<Vec<_>>>()
-                })
+                .and_then(|v| v.iter().map(|x| u16::try_from(x.as_u64()?).ok()).collect())
                 .unwrap_or_default(),
         });
     }
-
     out
 }
 

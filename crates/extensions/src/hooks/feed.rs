@@ -12,19 +12,12 @@ use crate::ext_host::{ExtHostManager, ExtensionManifest};
 
 use super::FeedItemRecord;
 
-/// Per-extension bounded timeout for `feed.items` hooks (5 seconds).
 pub const FEED_HOOK_TIMEOUT_MS: u64 = 5_000;
 const FEED_HOOK_TIMEOUT: Duration = Duration::from_millis(FEED_HOOK_TIMEOUT_MS);
-
-/// Maximum sanitized feed items accepted from a single extension.
 pub const MAX_FEED_ITEMS_PER_EXTENSION: usize = 50;
-/// Maximum raw array elements inspected per extension before stopping.
 const MAX_RAW_FEED_ITEMS_SCANNED: usize = 250;
-/// Maximum length (in Unicode scalar values) of an item title.
 pub const MAX_FEED_TITLE_CHARS: usize = 256;
-/// Maximum length (in Unicode scalar values) of an item summary.
 pub const MAX_FEED_SUMMARY_CHARS: usize = 1_024;
-/// Maximum length (in Unicode scalar values) of an item source name.
 pub const MAX_FEED_SOURCE_NAME_CHARS: usize = 128;
 const MAX_FEED_ID_CHARS: usize = 256;
 const MAX_FEED_PUBLISHED_AT_CHARS: usize = 64;
@@ -49,12 +42,6 @@ struct RawFeedItem {
 }
 
 impl ExtHostManager {
-    /// Query enabled extensions implementing `feed.items`.
-    ///
-    /// Returns immediately with zero worker spawns when suppressed, offline,
-    /// cancelled, or when no enabled extension holds `permissions.hosts`.
-    /// Fans out concurrently with a bounded 5 s per-extension timeout and
-    /// fail-open error handling.
     pub async fn fetch_feed_items(
         &self,
         offline_mode: bool,
@@ -77,7 +64,6 @@ impl ExtHostManager {
         {
             return Vec::new();
         }
-
         self.queries
             .feeds
             .fetch(
@@ -99,25 +85,17 @@ fn parse_feed_items_response(manifest: &ExtensionManifest, value: Value) -> Vec<
             Some(Value::Array(items)) => items,
             Some(Value::Null) | None => return Vec::new(),
             Some(_) => {
-                tracing::warn!(
-                    ext_id = %manifest.id,
-                    "feed.items hook returned non-array `items` field; ignoring"
-                );
+                tracing::warn!(ext_id = %manifest.id, "feed.items hook returned non-array `items`; ignoring");
                 return Vec::new();
             }
         },
         _ => {
-            tracing::warn!(
-                ext_id = %manifest.id,
-                "feed.items hook returned unexpected JSON shape; ignoring"
-            );
+            tracing::warn!(ext_id = %manifest.id, "feed.items hook returned unexpected JSON shape; ignoring");
             return Vec::new();
         }
     };
-
     let default_source = sanitize_optional_text(&manifest.name, MAX_FEED_SOURCE_NAME_CHARS);
     let mut out = Vec::with_capacity(raw_items.len().min(MAX_FEED_ITEMS_PER_EXTENSION));
-
     for entry in raw_items.into_iter().take(MAX_RAW_FEED_ITEMS_SCANNED) {
         if out.len() >= MAX_FEED_ITEMS_PER_EXTENSION {
             break;
@@ -125,11 +103,10 @@ fn parse_feed_items_response(manifest: &ExtensionManifest, value: Value) -> Vec<
         let Ok(raw) = serde_json::from_value::<RawFeedItem>(entry) else {
             continue;
         };
-        if let Some(record) = sanitize_feed_item(&manifest.id, default_source.as_deref(), raw) {
-            out.push(record);
+        if let Some(rec) = sanitize_feed_item(&manifest.id, default_source.as_deref(), raw) {
+            out.push(rec);
         }
     }
-
     out
 }
 
@@ -140,28 +117,22 @@ fn sanitize_feed_item(
 ) -> Option<FeedItemRecord> {
     let url = validate_public_https_url(raw.url.as_deref()?)?;
     let title = sanitize_optional_text(raw.title.as_deref()?, MAX_FEED_TITLE_CHARS)?;
-
     let id = raw
         .id
         .as_deref()
         .and_then(|s| sanitize_optional_text(s, MAX_FEED_ID_CHARS))
         .unwrap_or_else(|| sanitize_text(&url, MAX_FEED_ID_CHARS));
-
     let source = raw
         .source
         .as_deref()
         .and_then(|s| sanitize_optional_text(s, MAX_FEED_SOURCE_NAME_CHARS))
         .or_else(|| default_source.map(str::to_owned));
-
     let summary = raw
         .summary
         .as_deref()
         .and_then(|s| sanitize_optional_text(s, MAX_FEED_SUMMARY_CHARS));
-
     let image_url = raw.image_url.as_deref().and_then(validate_public_https_url);
-
     let published_at = raw.published_at.and_then(sanitize_published_at);
-
     Some(FeedItemRecord {
         ext_id: ext_id.to_owned(),
         id,
@@ -177,21 +148,14 @@ fn sanitize_feed_item(
 fn sanitize_published_at(value: Value) -> Option<String> {
     match value {
         Value::String(s) => sanitize_optional_text(&s, MAX_FEED_PUBLISHED_AT_CHARS),
-        Value::Number(n) => {
-            if let Some(u) = n.as_u64() {
-                Some(u.to_string())
-            } else {
-                n.as_i64().filter(|&v| v >= 0).map(|v| v.to_string())
-            }
-        }
+        Value::Number(n) => n
+            .as_u64()
+            .map(|u| u.to_string())
+            .or_else(|| n.as_i64().filter(|&v| v >= 0).map(|v| v.to_string())),
         _ => None,
     }
 }
 
-/// Strictly validate an `https://` URL targeting an explicit non-loopback,
-/// non-private public host. Rejects `javascript:`, `file://`, `http://`,
-/// embedded credentials, loopback/RFC1918/link-local/ULA IPs, and reserved
-/// local domain names (`localhost`, `*.localhost`, `*.local`, etc.).
 pub(crate) fn validate_public_https_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
@@ -201,64 +165,47 @@ pub(crate) fn validate_public_https_url(raw: &str) -> Option<String> {
         return None;
     }
     let parsed = Url::parse(trimmed).ok()?;
-    if parsed.scheme() != "https" {
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
         return None;
     }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        return None;
-    }
-    let host = parsed.host()?;
-    match host {
-        Host::Ipv4(v4) => {
-            if !irori_core_io::http::is_global_ip(IpAddr::V4(v4)) {
-                return None;
-            }
-        }
-        Host::Ipv6(v6) => {
-            if !irori_core_io::http::is_global_ip(IpAddr::V6(v6)) {
-                return None;
-            }
-        }
-        Host::Domain(domain) => {
-            if !is_public_domain_name(domain) {
-                return None;
-            }
-        }
-    }
-    Some(parsed.to_string())
+    let ok = match parsed.host()? {
+        Host::Ipv4(v4) => irori_core_io::http::is_global_ip(IpAddr::V4(v4)),
+        Host::Ipv6(v6) => irori_core_io::http::is_global_ip(IpAddr::V6(v6)),
+        Host::Domain(d) => is_public_domain_name(d),
+    };
+    ok.then(|| parsed.to_string())
 }
 
 fn is_public_domain_name(domain: &str) -> bool {
     let lower = domain.trim_end_matches('.').to_ascii_lowercase();
-    if lower.is_empty() || !lower.contains('.') {
-        return false;
-    }
-    if lower == "localhost"
-        || lower.ends_with(".localhost")
-        || lower.ends_with(".local")
-        || lower.ends_with(".localdomain")
-        || lower.ends_with(".internal")
-        || lower.ends_with(".home.arpa")
-        || lower.ends_with(".lan")
+    if lower.is_empty()
+        || !lower.contains('.')
+        || lower == "localhost"
+        || [
+            ".localhost",
+            ".local",
+            ".localdomain",
+            ".internal",
+            ".home.arpa",
+            ".lan",
+        ]
+        .iter()
+        .any(|s| lower.ends_with(s))
     {
         return false;
     }
-    if let Ok(ip) = lower.parse::<IpAddr>() {
-        return irori_core_io::http::is_global_ip(ip);
-    }
-    true
+    lower
+        .parse::<IpAddr>()
+        .map_or(true, irori_core_io::http::is_global_ip)
 }
 
 fn sanitize_optional_text(raw: &str, max_chars: usize) -> Option<String> {
     let clean = sanitize_text(raw, max_chars);
-    if clean.is_empty() { None } else { Some(clean) }
+    (!clean.is_empty()).then_some(clean)
 }
 
 fn sanitize_text(raw: &str, max_chars: usize) -> String {
-    let mut out = String::new();
-    let mut last_was_space = true;
-    let mut count = 0usize;
-
+    let (mut out, mut last_space, mut count) = (String::new(), true, 0usize);
     for ch in raw.chars() {
         let mapped = if ch.is_whitespace() {
             ' '
@@ -268,12 +215,12 @@ fn sanitize_text(raw: &str, max_chars: usize) -> String {
             ch
         };
         if mapped == ' ' {
-            if last_was_space {
+            if last_space {
                 continue;
             }
-            last_was_space = true;
+            last_space = true;
         } else {
-            last_was_space = false;
+            last_space = false;
         }
         if count >= max_chars {
             break;
@@ -281,7 +228,6 @@ fn sanitize_text(raw: &str, max_chars: usize) -> String {
         out.push(mapped);
         count += 1;
     }
-
     while out.ends_with(' ') {
         out.pop();
     }

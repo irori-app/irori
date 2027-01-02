@@ -2,47 +2,39 @@
 
 use std::sync::Arc;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use irori_core::GameId;
 use irori_extensions::event_bus::{DownloadsEventPayload, ExtEvent, VisibilityCheck};
 use irori_extensions::host_api::library::permission_scope_bits;
-use irori_extensions::{ExtHostManager, ExtensionPermissions, LibraryReadScope, ReverseRpcContext};
+use irori_extensions::{ExtHostManager, LibraryReadScope, ReverseRpcContext};
 use irori_service_types::downloads::{DownloadItem, DownloadState};
 use serde_json::{Value, json};
 
 use crate::{LibrarySnapshot, UserData};
 
-use super::downloads::{QueueViewOpts, visible_queue_detailed};
-use super::{ExtensionScopes, extract_batch_events};
-
-#[derive(Clone)]
-pub struct LaunchConfirmHook(pub Arc<dyn Fn(GameId, &'static str, String) -> bool + Send + Sync>);
-
-#[derive(Default)]
-pub struct SelectedGamesState(pub parking_lot::RwLock<Vec<String>>);
+use super::downloads::{QueueViewOpts, shareable_with_hidden, visible_queue_detailed};
+use super::{ExtensionScopes, extract_batch_events, parse_visible_key};
 
 pub fn run_scoped_call(
     ext_host: &ExtHostManager,
     userdata: &crate::UserDataService,
     lib: &LibrarySnapshot,
     ctx: &ReverseRpcContext,
-    call: (&str, Value),
+    (method, params): (&str, Value),
     selected: &[String],
     running: &dyn Fn(&GameId) -> bool,
 ) -> Result<super::Operation> {
-    let (method, params) = call;
     ensure!(
         ext_host.accepts_data_call(ctx, method),
         "data access revoked"
     );
     let (rb, wb) = permission_scope_bits(&ctx.manifest.permissions);
-    let scopes = ExtensionScopes::from_bits(rb, wb);
     super::execute_scoped(
         userdata,
         lib,
         super::ScopedRequest {
             source: &ctx.key.ext_id,
-            scopes: &scopes,
+            scopes: ExtensionScopes::from_bits(rb, wb),
             method,
             params,
             hash: irori_extensions::sha256_hex,
@@ -65,39 +57,40 @@ pub fn prepare_launch_action<'a>(
     sessions: impl Iterator<Item = (&'a GameId, u64)>,
     lib: &LibrarySnapshot,
     user: &UserData,
-    confirm: Option<Arc<LaunchConfirmHook>>,
+    confirm: Option<irori_extensions::LaunchConfirmHook>,
 ) -> Result<LaunchAction> {
     let p = &ctx.manifest.permissions;
+    let can_hidden = p.has_library_read(LibraryReadScope::Hidden);
     if method == "host.launch.running" {
-        return Ok(LaunchAction::Reply(running_sessions_reply(
-            p, sessions, lib, user,
-        )?));
+        ensure!(p.can_observe_launch(), "missing launch.observe");
+        let running: Vec<Value> = sessions
+            .filter(|(id, _)| shareable_with_hidden(id, lib, user, can_hidden))
+            .map(|(id, elapsed)| json!({ "key": id.key(), "elapsed_secs": elapsed }))
+            .collect();
+        return Ok(LaunchAction::Reply(json!({ "running": running })));
     }
     ensure!(p.can_control_launch(), "missing launch.control");
-    match super::parse_launch_command(
-        method,
-        params,
-        lib,
-        user,
-        p.has_library_read(LibraryReadScope::Hidden),
-    )? {
-        super::LaunchCommand::Start { id, key } => Ok(LaunchAction::Start { id, key }),
-        super::LaunchCommand::Stop { id, key } => Ok(LaunchAction::Stop { id, key }),
-        super::LaunchCommand::Confirm { id, key, action } => Ok(LaunchAction::Reply(
-            confirm_launch_reply(confirm, id, key, action, ctx.key.ext_id.clone())?,
-        )),
+    let key = params["key"]
+        .as_str()
+        .context("game key required")?
+        .to_owned();
+    let id = parse_visible_key(&key, lib, user, can_hidden)?;
+    match method {
+        "host.launch.start" => Ok(LaunchAction::Start { id, key }),
+        "host.launch.stop" => Ok(LaunchAction::Stop { id, key }),
+        "host.launch.install" | "host.launch.uninstall" => {
+            let action = if method == "host.launch.install" {
+                "install"
+            } else {
+                "uninstall"
+            };
+            let hook = confirm.context("native confirmation dialog required")?;
+            Ok(LaunchAction::Reply(
+                json!({ "confirmed": hook(id, action, ctx.key.ext_id.clone()), "action": action, "key": key }),
+            ))
+        }
+        _ => anyhow::bail!("unsupported launch operation"),
     }
-}
-
-fn confirm_launch_reply(
-    confirm: Option<Arc<LaunchConfirmHook>>,
-    id: GameId,
-    key: String,
-    action: &'static str,
-    ext_id: String,
-) -> Result<Value> {
-    let hook = confirm.ok_or_else(|| anyhow::anyhow!("native confirmation dialog required"))?;
-    Ok(json!({ "confirmed": (hook.0)(id, action, ext_id), "action": action, "key": key }))
 }
 
 pub enum DownloadRoute {
@@ -112,7 +105,7 @@ pub fn route_downloads_request(
 ) -> Result<DownloadRoute> {
     ensure!(
         params.as_object().is_some_and(serde_json::Map::is_empty),
-        "expected an empty request"
+        "expected empty request"
     );
     ensure!(ctx.key.ext_id == ctx.manifest.id, "extension id mismatch");
     let p = &ctx.manifest.permissions;
@@ -174,10 +167,11 @@ pub fn downloads_event(
         Some(DownloadState::Queued) => "queued",
         _ => "idle",
     };
-    let live = first.and_then(|i| i.progress.or_else(|| live_progress(&i.id)));
-    let (percent, speed_bps, eta_secs) = live
-        .map(|p| (p.percent, p.download_speed, p.eta_secs))
-        .unwrap_or((None, None, None));
+    let (percent, speed_bps, eta_secs) = first
+        .and_then(|i| i.progress.or_else(|| live_progress(&i.id)))
+        .map_or((None, None, None), |p| {
+            (p.percent, p.download_speed, p.eta_secs)
+        });
     ExtEvent::DownloadsChanged(DownloadsEventPayload {
         state: state.to_owned(),
         paused,
@@ -196,7 +190,7 @@ pub fn batch_reply_events(ext_id: &str, method: &str, result: &Value) -> Vec<Ext
         return Vec::new();
     }
     extract_batch_events(result)
-        .map(|(keys, changed, statuses)| ExtEvent::from_batch(ext_id, keys, changed, statuses))
+        .map(|(k, c, s)| ExtEvent::from_batch(ext_id, k, c, s))
         .unwrap_or_default()
 }
 
@@ -223,14 +217,6 @@ pub fn live_unlock_events_and_reply(
     )
 }
 
-pub fn enqueue_ext_event(
-    ext_host: &Arc<ExtHostManager>,
-    event: ExtEvent,
-    vis: VisibilityCheck,
-) -> Option<impl std::future::Future<Output = ()> + Send + 'static> {
-    ext_host.event_bus().enqueue(ext_host, event, vis)
-}
-
 pub async fn emit_shutdown_event(ext_host: &Arc<ExtHostManager>, vis: VisibilityCheck) {
     if let Some(task) = ext_host
         .event_bus()
@@ -243,29 +229,13 @@ pub async fn emit_shutdown_event(ext_host: &Arc<ExtHostManager>, vis: Visibility
     }
 }
 
-fn running_sessions_reply<'a>(
-    p: &ExtensionPermissions,
-    sessions: impl Iterator<Item = (&'a GameId, u64)>,
-    lib: &LibrarySnapshot,
-    user: &UserData,
-) -> Result<Value> {
-    ensure!(p.can_observe_launch(), "missing launch.observe");
-    Ok(super::running_sessions_json(
-        sessions,
-        lib,
-        user,
-        p.has_library_read(LibraryReadScope::Hidden),
-    ))
-}
-
 pub fn evaluate_download_control(
     tracker: &mut super::downloads::ExtensionDownloadTracker,
-    flags: (&str, bool, bool, bool, bool),
+    (ext_id, pause, is_online, queue_paused, extra_ok): (&str, bool, bool, bool, bool),
     active: &[DownloadItem],
     lib: &LibrarySnapshot,
     user: &UserData,
 ) -> Result<(Value, Option<bool>)> {
-    let (ext_id, pause, is_online, queue_paused, extra_ok) = flags;
     tracker.check_rate(ext_id)?;
     ensure!(pause || is_online, "cannot resume while offline");
     ensure!(
@@ -310,7 +280,7 @@ pub fn bind_host_callbacks(
         }));
     }));
     ext_host.set_on_ext_deactivated(Arc::new(move |ext| {
-        s2(HostSignal::Deactivated(ext.to_owned()));
+        s2(HostSignal::Deactivated(ext.to_owned()))
     }));
     let weak_host = Arc::downgrade(ext_host);
     ext_host.set_on_lifecycle_change(Arc::new(move || {

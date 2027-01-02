@@ -1,8 +1,7 @@
-//! Keep the active invocation on its existing snapshot. The next caller
-//! reloads affected slots lazily. Subscribe while holding the state lock
-//! so finishing a hook between the decision and await cannot lose a wakeup.
+//! Lazy worker slot reload and verified bundle source resolution.
 use super::*;
 use irori_addon_options::{Owner, Selection, Store};
+
 impl WorkerPool {
     pub(in crate::ext_host) fn invalidate_options(&self, id: &str) {
         let mut state = self.state.lock();
@@ -12,7 +11,7 @@ impl WorkerPool {
             workers,
             ..
         } = &mut *state;
-        pending_settings.retain(|key| workers.contains_key(key) || spawning.contains_key(key));
+        pending_settings.retain(|k| workers.contains_key(k) || spawning.contains_key(k));
         pending_settings.extend(
             workers
                 .keys()
@@ -21,18 +20,21 @@ impl WorkerPool {
                 .cloned(),
         );
     }
+
     pub(super) async fn resolve_settings(&self, m: &ExtensionManifest) -> Result<Option<Value>> {
         let Some(schema) = m.options.clone() else {
             return Ok(None);
         };
         schema.validate(Owner::Extension)?;
         let id = m.id.clone();
-        let user_store = if self.dev_session_grant(&id).is_some() {
-            None
-        } else {
-            self.consent_store()
-                .map(|s| Store::new(&s.layout().config_dir, Owner::Extension))
-        };
+        let user_store = self
+            .dev_session_grant(&id)
+            .is_none()
+            .then(|| {
+                self.consent_store()
+                    .map(|s| Store::new(&s.layout().config_dir, Owner::Extension))
+            })
+            .flatten();
         tokio::task::spawn_blocking(move || {
             let selected = match user_store.map(|store| store.load(&id, &schema)) {
                 Some(Ok(s)) => s,
@@ -46,45 +48,7 @@ impl WorkerPool {
         })
         .await?
     }
-}
 
-pub(super) fn configured(
-    manifest: &ExtensionManifest,
-    bundle: &str,
-    settings: Option<Value>,
-) -> Value {
-    let mut request = build_load_params(manifest, bundle);
-    if let Some(Value::Object(wire)) = request.get_mut("manifest") {
-        wire.remove("options");
-        if let Some(settings) = settings {
-            wire.insert("settings".into(), settings);
-        }
-    }
-    request
-}
-
-impl PoolState {
-    /// A fresh registration and an indexed registration share the same
-    /// spawn reservation, without duplicating an indexed bundle.
-    pub(super) fn reserve_spawn(
-        &mut self,
-        key: &WorkerKey,
-        reg: impl Into<Arc<RegisteredExtension>>,
-        evicted: Option<Arc<WorkerHandle>>,
-    ) -> AcquireStep {
-        let spawning_notify = Arc::new(Notify::new());
-        self.spawning.insert(key.clone(), spawning_notify.clone());
-        AcquireStep::Spawn {
-            reg: reg.into(),
-            evicted,
-            spawning_notify,
-        }
-    }
-}
-
-impl WorkerPool {
-    // Installed subscriptions keep just their manifest in the registry.
-    // Verify again on lazy start, including consent, bundle and any revoked hosts.
     pub(super) async fn verified_source<'a>(
         &self,
         reg: &'a RegisteredExtension,
@@ -106,32 +70,62 @@ impl WorkerPool {
             current.permissions.hosts = grant.effective_hosts();
             return Ok((current, std::borrow::Cow::Owned(bundle)));
         };
-        let mut effective_manifest = reg.manifest.clone();
+        let mut effective = reg.manifest.clone();
         if let Some(dev_grant) = self.dev_session_grant(&reg.manifest.id) {
             if let Some(consent) = self.consent_store() {
                 consent.ensure_allowed(&reg.manifest.id, &reg.manifest.version)?;
             }
-            let actual = sha256_hex(source.as_bytes());
-            if !actual.eq_ignore_ascii_case(&dev_grant.bundle_sha256) {
+            if !sha256_hex(source.as_bytes()).eq_ignore_ascii_case(&dev_grant.bundle_sha256) {
                 bail!(
                     "dev extension `{}` bundle SHA-256 mismatch since session approval",
                     reg.manifest.id
                 );
             }
-            let diff =
-                PermissionDiff::compute(&dev_grant.granted_permissions, &reg.manifest.permissions);
-            if diff.is_escalation() {
+            if PermissionDiff::compute(&dev_grant.granted_permissions, &reg.manifest.permissions)
+                .is_escalation()
+            {
                 bail!(
                     "dev extension `{}` requests permissions not approved in this session",
                     reg.manifest.id
                 );
             }
-            effective_manifest.permissions.hosts = dev_grant.effective_hosts();
+            effective.permissions.hosts = dev_grant.effective_hosts();
         } else if let Some(consent) = self.consent_store() {
             let grant = consent.verify_bundle_before_spawn(&reg.manifest, source.as_bytes())?;
-            effective_manifest.permissions.hosts = grant.effective_hosts();
+            effective.permissions.hosts = grant.effective_hosts();
         }
+        Ok((effective, std::borrow::Cow::Borrowed(source)))
+    }
+}
 
-        Ok((effective_manifest, std::borrow::Cow::Borrowed(source)))
+pub(super) fn configured(
+    manifest: &ExtensionManifest,
+    bundle: &str,
+    settings: Option<Value>,
+) -> Value {
+    let mut request = build_load_params(manifest, bundle);
+    if let Some(Value::Object(wire)) = request.get_mut("manifest") {
+        wire.remove("options");
+        if let Some(settings) = settings {
+            wire.insert("settings".into(), settings);
+        }
+    }
+    request
+}
+
+impl PoolState {
+    pub(super) fn reserve_spawn(
+        &mut self,
+        key: &WorkerKey,
+        reg: impl Into<Arc<RegisteredExtension>>,
+        evicted: Option<Arc<WorkerHandle>>,
+    ) -> AcquireStep {
+        let spawning_notify = Arc::new(Notify::new());
+        self.spawning.insert(key.clone(), spawning_notify.clone());
+        AcquireStep::Spawn {
+            reg: reg.into(),
+            evicted,
+            spawning_notify,
+        }
     }
 }
