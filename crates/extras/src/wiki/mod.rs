@@ -25,6 +25,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 pub use hltb::HowLongToBeat;
+pub use irori_core_io::metadata_platforms::skips_pc_lookups;
 pub use pcgamingwiki::{GameScore, PcGamingWikiInfo};
 pub use sources::{ProtonDbTier, SteamDeckCompat, protondb_batch, steam_deck_batch};
 
@@ -218,6 +219,11 @@ pub async fn cached(ids: &StoreIds) -> Option<Arc<WikiInfo>> {
 /// cache miss, `Some(None)` on a cached negative hit (e.g. a non-Steam
 /// exclusive), and `Some(Some(compat))` on a positive hit.
 pub async fn cached_compat(ids: &StoreIds) -> Option<Option<SteamCompat>> {
+    if ids.runner == Runner::Emulation
+        || (ids.runner == Runner::Psn && known_steam_id(ids).is_none())
+    {
+        return Some(None);
+    }
     if let Some(info) = cached(ids).await
         && info.steam.is_some()
     {
@@ -466,6 +472,9 @@ async fn lookup_cache(ids: &StoreIds) -> Option<WikiRecord> {
         && age <= WIKI_TTL
         && is_current(&info)
         && (ids.runner != Runner::Emulation || info.pcgamingwiki.is_none() || ids.hltb_id.is_some())
+        && (ids.runner != Runner::Psn
+            || known_steam_id(ids).is_some()
+            || (info.pcgamingwiki.is_none() && info.steam.is_none()))
         && (info.howlongtobeat.is_some()
             || ids.hltb_id.as_deref() == Some(HLTB_NONE)
             || age < Duration::from_secs(86400))
@@ -514,9 +523,10 @@ pub async fn game_info_with_igdb(
         None => None,
     };
     let title = clean_title(title);
-    if ids.runner == Runner::Emulation
-        || (ids.runner == Runner::Sideload && known_steam_id(ids).is_none())
-    {
+    if irori_core_io::metadata_platforms::skips_pc_lookups(
+        &ids.runner,
+        known_steam_id(ids).is_some(),
+    ) {
         let howlongtobeat = match ids.hltb_id.as_deref() {
             Some(HLTB_NONE) => None,
             Some(id) => {

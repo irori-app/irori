@@ -116,6 +116,10 @@ fn file() -> PathBuf {
     Paths::get().cache.join("steam-links.json")
 }
 
+fn skips_auto_steam(runner: &Runner) -> bool {
+    matches!(runner, Runner::Steam | Runner::Emulation | Runner::Psn)
+}
+
 /// The app a choice names: `Some(None)` for "none", `None` for no choice.
 fn parse_choice(choice: &str) -> Option<Option<u32>> {
     let choice = choice.trim();
@@ -144,6 +148,9 @@ impl SteamLinksGuard<'_> {
     }
 
     fn found_with_key(&self, key: &str, game: &GameInfo) -> SteamLink {
+        if matches!(game.runner_ref(), Runner::Emulation | Runner::Psn) {
+            return SteamLink::Unknown;
+        }
         if let Some(id) = self.0.wiki.get(key) {
             return SteamLink::Wiki(*id);
         }
@@ -290,14 +297,12 @@ impl SteamLinkService {
         })
     }
 
-    /// Games a background round may search by title: not Steam's, not ROMs
-    /// (console games), with no choice, no wiki app and no fresh search for
-    /// the title they have now.
+    /// Games eligible for background Steam title search (excludes Steam, ROMs, PSN).
     fn wanting_title(&self, games: &[Arc<GameInfo>], now: u64) -> Vec<Arc<GameInfo>> {
         let links = self.links.read();
         games
             .iter()
-            .filter(|g| !matches!(g.runner(), Runner::Steam | Runner::Emulation))
+            .filter(|g| !skips_auto_steam(g.runner_ref()))
             .filter(|g| !g.title.trim().is_empty())
             .filter(|g| {
                 let key = g.id().key();
@@ -602,7 +607,7 @@ impl MetadataService {
         if let Some(id) = link.app_id() {
             return Some((id, game.runner() != Runner::Steam));
         }
-        if matches!(link, SteamLink::NoneChosen) {
+        if matches!(link, SteamLink::NoneChosen) || game.runner() == Runner::Psn {
             return None;
         }
         let lib = self.library();
@@ -665,7 +670,7 @@ impl MetadataService {
 
     /// Remember the app the wikis name for `game`, unless the user chose.
     pub(crate) fn note_wiki_steam_app(&self, game: &GameInfo, app: Option<&str>) {
-        if game.runner() == Runner::Steam {
+        if skips_auto_steam(game.runner_ref()) {
             return;
         }
         let app = app.and_then(|a| a.trim().parse().ok());
@@ -822,9 +827,7 @@ impl MetadataService {
         report
     }
 
-    /// Link the picked games to the Steam app of their exact title, now,
-    /// whatever `iroriSteamTitleMatch` says (the library's bulk bar). The
-    /// user's choices and the wikis' apps stay.
+    /// Link picked games to the Steam app of their exact title; user and wiki choices stay.
     pub async fn link_by_title(&self, ids: &[GameId]) -> TitleLinkReport {
         let library = self.library();
         let mut wanted = Vec::new();
@@ -834,7 +837,7 @@ impl MetadataService {
                 skipped += 1;
                 continue;
             };
-            let usable = !matches!(game.runner(), Runner::Steam | Runner::Emulation)
+            let usable = !skips_auto_steam(game.runner_ref())
                 && matches!(
                     self.steam_link(&game),
                     SteamLink::Unknown | SteamLink::Title(_)
@@ -853,10 +856,8 @@ impl MetadataService {
         report
     }
 
-    /// Resolve a non-Steam game's Steam App ID on demand for focused Big Screen
-    /// previews. Uses any existing link immediately, respects explicit
-    /// `NoneChosen` and cached misses (7 days), skips emulation ROMs, and
-    /// caches new exact-title matches in `steam-links.json` (30 days).
+    /// Resolve a non-Steam game's Steam App ID on demand for Big Screen previews
+    /// (skips ROMs and PSN unless explicitly linked; caches title matches/misses).
     async fn resolve_steam_app_on_demand(&self, game: &GameInfo) -> Option<u32> {
         match self.steam_link(game) {
             SteamLink::Own(id)
@@ -866,9 +867,7 @@ impl MetadataService {
             SteamLink::NoneChosen => return None,
             SteamLink::Unknown => {}
         }
-        if matches!(game.runner(), Runner::Steam | Runner::Emulation)
-            || game.title.trim().is_empty()
-        {
+        if skips_auto_steam(game.runner_ref()) || game.title.trim().is_empty() {
             return None;
         }
         let key = game.id().key();

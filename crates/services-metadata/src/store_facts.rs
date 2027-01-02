@@ -696,13 +696,16 @@ impl MetadataService {
     #[doc(hidden)]
     pub fn wiki_ids(&self, game: &GameInfo) -> StoreIds {
         let mut ids = StoreIds::of(game);
-        ids.platform = if game.runner() == irori_core::Runner::Emulation {
-            game.system
+        ids.platform = match game.runner() {
+            irori_core::Runner::Emulation => game
+                .system
                 .as_deref()
                 .and_then(irori_engines::systems::get)
-                .map(|s| s.name.to_string())
-        } else {
-            Some("PC".to_owned())
+                .map(|s| s.name.to_string()),
+            irori_core::Runner::Psn => {
+                irori_core_io::metadata_platforms::psn_platform_name(&game.tags).map(str::to_owned)
+            }
+            _ => Some("PC".to_owned()),
         };
         if ids.release_year.is_none() {
             ids.release_year = self

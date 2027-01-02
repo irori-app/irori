@@ -97,3 +97,40 @@ fn completes_only_missing_fields_for_epic_steam_and_linked_games() {
     assert_eq!(g.release_date.as_deref(), Some("2019-05-05"));
     assert_eq!(g.rating, Some(80));
 }
+
+#[test]
+fn psn_facts_require_explicit_steam_link_for_lookup_and_enrichment() {
+    let psn = GameInfo {
+        runner: Some(Runner::Psn),
+        app_name: "PPSA08329_00".into(),
+        title: "God of War".into(),
+        tags: vec!["PS5".into()],
+        ..Default::default()
+    };
+    // Unlinked PSN never queries GamesDB via Steam.
+    assert_eq!(lookup_target(&psn, None), None);
+    // Explicitly Steam-linked PSN resolves via the chosen Steam app.
+    assert_eq!(
+        lookup_target(&psn, Some(1593500)),
+        Some(("steam", "1593500".into()))
+    );
+
+    // Stale pre-fix cached facts are not applied to unlinked PSN games.
+    let facts = FactsService {
+        known: RwLock::new(HashMap::new()),
+        busy: AtomicBool::new(false),
+    };
+    let key = psn.id().key();
+    facts.seed(&key, Some("2022-01-14"), Some(93));
+
+    let guard = facts.read();
+    let mut unlinked = crate::library::GameEnrichment::default();
+    guard.apply_enrichment(&key, &psn, None, &mut unlinked);
+    assert_eq!(unlinked.release_date, None);
+    assert_eq!(unlinked.rating, None);
+
+    let mut linked = crate::library::GameEnrichment::default();
+    guard.apply_enrichment(&key, &psn, Some(1593500), &mut linked);
+    assert_eq!(linked.release_date.as_deref(), Some("2022-01-14"));
+    assert_eq!(linked.rating, Some(93));
+}

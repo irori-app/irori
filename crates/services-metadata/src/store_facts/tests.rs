@@ -799,3 +799,189 @@ fn metadata_priority_orders_manual_and_automatic_sources() {
         Some("chosen")
     );
 }
+
+#[test]
+fn psn_metadata_uses_platform_skips_pc_fallbacks_and_keeps_manual_priority() {
+    crate::tests::isolate_paths();
+    let ps5_id = GameId::new(Runner::Psn, "PPSA01342_00");
+    let pc_only_id = GameId::new(Runner::Psn, "PPSA99999_00");
+    let ps5_game = GameInfo {
+        runner: Some(Runner::Psn),
+        app_name: "PPSA01342_00".into(),
+        title: "Demon's Souls".into(),
+        tags: vec!["PS5".into()],
+        ..Default::default()
+    };
+    let pc_only_game = GameInfo {
+        runner: Some(Runner::Psn),
+        app_name: "PPSA99999_00".into(),
+        title: "PC Only Title".into(),
+        tags: vec!["PS4".into()],
+        ..Default::default()
+    };
+    let untagged_game = GameInfo {
+        runner: Some(Runner::Psn),
+        app_name: "CUSA00001_00".into(),
+        title: "Untagged PSN".into(),
+        ..Default::default()
+    };
+    let b = crate::MetadataService::start_for_tests({
+        let games = vec![
+            Arc::new(ps5_game.clone()),
+            Arc::new(pc_only_game.clone()),
+            Arc::new(untagged_game.clone()),
+        ];
+        move |_, _| {
+            vec![Arc::new(StubStore {
+                runner: Runner::Psn,
+                games: games.clone(),
+                extra: ExtraInfo::default(),
+            }) as irori_settings_schema::DynStore]
+        }
+    })
+    .unwrap();
+    let _rt = b.runtime().enter();
+
+    // wiki_ids uses the PSN platform name and never defaults PSN to "PC".
+    assert_eq!(
+        b.wiki_ids(&ps5_game).platform.as_deref(),
+        Some("PlayStation 5")
+    );
+    assert_eq!(
+        b.wiki_ids(&pc_only_game).platform.as_deref(),
+        Some("PlayStation 4")
+    );
+    assert_eq!(b.wiki_ids(&untagged_game).platform, None);
+
+    // Pre-existing wiki Steam link is ignored and note_wiki_steam_app is a no-op for PSN.
+    b.steam_links.note_wiki(&ps5_id.key(), Some(1593500));
+    b.note_wiki_steam_app(&pc_only_game, Some("1593500"));
+    assert_eq!(b.steam_link(&ps5_game), crate::SteamLink::Unknown);
+    assert_eq!(b.steam_link(&pc_only_game), crate::SteamLink::Unknown);
+
+    let igdb_server = TestServer::start(|req| match req.path.as_str() {
+        "/token" => Resp::json(serde_json::json!({"access_token": "t", "expires_in": 3600})),
+        "/v4/external_games" => {
+            let body = String::from_utf8_lossy(&req.body);
+            if body.contains("\"1593500\"") {
+                Resp::json(serde_json::json!([{"game": 500}]))
+            } else {
+                Resp::json(serde_json::json!([]))
+            }
+        }
+        "/v4/games" => {
+            let body = String::from_utf8_lossy(&req.body);
+            if body.contains("where id = 500;") {
+                Resp::json(serde_json::json!([
+                    {"id": 500, "name": "Linked Steam Game", "summary": "From manual Steam link", "platforms": [6]}
+                ]))
+            } else if body.contains("where id = 777;") {
+                Resp::json(serde_json::json!([
+                    {"id": 777, "name": "Manual IGDB Game", "summary": "From manual IGDB pin", "platforms": [6]}
+                ]))
+            } else if body.starts_with("search \"Demon's Souls\"")
+                && body.contains("where platforms = (167);")
+            {
+                Resp::json(serde_json::json!([
+                    {"id": 9, "name": "Demon's Souls", "summary": "PS3 original", "platforms": [9]},
+                    {"id": 167, "name": "Demon's Souls", "summary": "PS5 remake", "platforms": [167]}
+                ]))
+            } else if body.starts_with("search \"PC Only Title\"") {
+                Resp::json(serde_json::json!([
+                    {"id": 60, "name": "PC Only Title", "summary": "Windows only", "platforms": [6]}
+                ]))
+            } else {
+                Resp::json(serde_json::json!([]))
+            }
+        }
+        _ => Resp::status(404),
+    });
+    let lutris_server = TestServer::start(|_| {
+        Resp::json(serde_json::json!({
+            "results": [{
+                "slug": "pc-only-title",
+                "name": "PC Only Title",
+                "description": "Wrong Lutris fallback",
+                "year": 2020
+            }]
+        }))
+    });
+    let steam_server = TestServer::start(|req| {
+        if req.path.starts_with("/api/appdetails") {
+            Resp::json(serde_json::json!({
+                "1593500": {
+                    "success": true,
+                    "data": {
+                        "name": "Linked Steam Game",
+                        "short_description": "Steam store description",
+                        "genres": [{"description": "Action"}],
+                        "release_date": {"coming_soon": false, "date": "14 Jan, 2022"}
+                    }
+                }
+            }))
+        } else {
+            Resp::status(404)
+        }
+    });
+
+    b.set_igdb_endpoints(irori_extras::igdb::Endpoints {
+        token: igdb_server.url("/token"),
+        api: igdb_server.url("/v4"),
+    });
+    b.set_lutris_endpoints(irori_extras::lutris::Endpoints {
+        base: lutris_server.url(""),
+        pace: std::time::Duration::ZERO,
+    });
+    b.set_steam_link_endpoints(irori_steam_api::Endpoints {
+        store: steam_server.url(""),
+        api: steam_server.url(""),
+        ..Default::default()
+    });
+    b.settings.update_app(|s| {
+        s.igdb = true;
+        s.lutris = true;
+        s.gamedb = false;
+        s.wikipedia = false;
+        s.vndb = false;
+        s.launchbox = false;
+    });
+    b.rebuild_library();
+    let rt = b.runtime();
+    let creds = irori_extras::igdb::Credentials::new("client", "secret").unwrap();
+    rt.block_on(b.set_igdb_credentials(Some(creds))).unwrap();
+
+    // PS5 game matches the PS5 IGDB release, ignoring the stale wiki Steam link.
+    let ps5_info = rt.block_on(b.extra_info(&ps5_id)).unwrap();
+    assert_eq!(ps5_info.description.as_deref(), Some("PS5 remake"));
+
+    // PS4 game with only a PC match stays empty; unpinned Lutris is skipped for unlinked PSN.
+    let pc_only_info = rt.block_on(b.extra_info(&pc_only_id)).unwrap();
+    assert_eq!(pc_only_info.description, None);
+    assert!(lutris_server.requests().is_empty());
+
+    // Manual Steam link takes effect for PSN (fills from Steam and resolves IGDB via Steam ID).
+    b.set_steam_link(&pc_only_id, Some("1593500".into()));
+    assert_eq!(
+        b.steam_link(&pc_only_game),
+        crate::SteamLink::Chosen(1593500)
+    );
+    assert_eq!(
+        b.wiki_ids(&pc_only_game).steam_link.as_deref(),
+        Some("1593500")
+    );
+    let linked_info = rt.block_on(b.extra_info(&pc_only_id)).unwrap();
+    assert_eq!(
+        linked_info.description.as_deref(),
+        Some("Steam store description")
+    );
+
+    // Manual IGDB pin keeps highest priority over both platform lookup and Steam link.
+    b.set_steam_link(&ps5_id, Some("1593500".into()));
+    b.set_igdb_match(&ps5_id, Some("777".into()));
+    let pinned_igdb = rt.block_on(b.igdb_game(&ps5_game)).unwrap().unwrap();
+    assert_eq!(pinned_igdb.id, 777);
+
+    // Manual IGDB "none" suppresses IGDB even with a manual Steam link.
+    b.set_igdb_match(&ps5_id, Some(irori_extras::igdb::IGDB_NONE.into()));
+    assert_eq!(rt.block_on(b.igdb_game(&ps5_game)).unwrap(), None);
+}

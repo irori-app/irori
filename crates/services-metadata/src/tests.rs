@@ -149,7 +149,12 @@ impl MetadataService {
                     None => g,
                 };
                 let mut overlay = GameEnrichment::default();
-                facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
+                let steam_app = self
+                    .steam_links
+                    .read()
+                    .linked_with_key(key.as_str(), &final_game)
+                    .app_id();
+                facts.apply_enrichment(key.as_str(), &final_game, steam_app, &mut overlay);
                 store_facts.apply_enrichment(key.as_str(), &final_game, &mut overlay);
                 if !overlay.is_empty() {
                     enrichment::insert_enrichment(
