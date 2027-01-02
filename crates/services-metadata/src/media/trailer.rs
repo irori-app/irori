@@ -3,7 +3,7 @@
 //! frame to the size the page draws it at, and writes raw BGRA frames to a
 //! pipe, which [`Trailer`] hands to the game page. With sound on, the same
 //! ffmpeg plays it through the system's sound output; ffmpeg has none on
-//! Windows, where trailers stay muted.
+//! Windows, where it writes PCM to a named pipe that Irori plays.
 //!
 //! Nothing runs unless a trailer plays: pausing, hiding the page or
 //! dropping the [`Trailer`] ends ffmpeg, and playing again starts a new one
@@ -205,6 +205,13 @@ pub(super) fn audio_filter(volume: f32, fade_in_ms: u32, prewarm_silence_ms: u32
     }
 }
 
+/// Raw sound into the Windows sink's named pipe. The pipe exists before
+/// ffmpeg starts, and without `-y` ffmpeg takes it for a file it must not
+/// overwrite and exits.
+pub(super) fn push_pcm_pipe_args(args: &mut Vec<OsString>, pipe: &str) {
+    args.extend(["-ar", "48000", "-f", "f32le", "-y", pipe].map(OsString::from));
+}
+
 fn push_pacing_args(args: &mut Vec<OsString>, supports_readrate: bool, speed: Option<f32>) {
     if let Some(rate) = speed {
         args.extend(["-readrate".into(), rate.to_string().into()]);
@@ -314,11 +321,7 @@ fn args_with(
                 .map(OsString::from),
         );
         if is_pcm {
-            args.extend(
-                ["-ar", "48000", "-f", "f32le", device]
-                    .into_iter()
-                    .map(OsString::from),
-            );
+            push_pcm_pipe_args(&mut args, device);
         } else {
             args.extend(["-f".into(), device.into()]);
             // PulseAudio names the stream after the "file"; AudioToolbox wants `-`.
@@ -395,6 +398,7 @@ async fn run(
                 // Some trailers have no sound to play: try once without,
                 // keeping `start` intact.
                 if request.volume.is_some() && ffmpeg.supports_sound() {
+                    tracing::info!("trailer sound failed, playing without it: {error}");
                     saved_volume = request.volume.take();
                     continue;
                 }

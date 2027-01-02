@@ -85,6 +85,24 @@ fn plays_sound_through_the_systems_output_and_resumes_where_it_was() {
     assert!(!dash_muted_args.contains(&"https://cdn.example/audio.m4a".into()));
 }
 
+/// The Windows sink's pipe exists before ffmpeg starts: without `-y` ffmpeg
+/// says "File already exists. Exiting." and the trailer plays silent.
+#[test]
+fn writes_sound_into_the_windows_pipe_that_already_exists() {
+    let pipe = r"\\.\pipe\irori-audio-1-1";
+    for speed in [None, Some(1.0)] {
+        let req = TrailerRequest {
+            speed,
+            ..request(Some(0.6), 0)
+        };
+        let args = strings(trailer_args(&req, (960, 540), Some(pipe)));
+        assert_eq!(
+            &args[args.len() - 6..],
+            ["-ar", "48000", "-f", "f32le", "-y", pipe]
+        );
+    }
+}
+
 #[test]
 fn readrate_pacing_and_threads_flags() {
     let req = TrailerRequest {

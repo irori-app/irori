@@ -496,11 +496,7 @@ pub(super) fn build_args(
             }
             #[cfg(windows)]
             AudioTarget::Pcm(dest) => {
-                args.extend(
-                    ["-ar", "48000", "-f", "f32le", dest]
-                        .into_iter()
-                        .map(OsString::from),
-                );
+                super::trailer::push_pcm_pipe_args(&mut args, dest);
             }
         }
     }
