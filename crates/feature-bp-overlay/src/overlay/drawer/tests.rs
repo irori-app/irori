@@ -995,3 +995,77 @@ fn live_fps_and_layout_edits_keep_hud_visible_even_after_start_hidden_or_off(
         })
         .unwrap();
 }
+
+#[gpui_kit::test]
+fn drawer_power_profile_steps_live_and_pins_as_favorite(cx: &mut TestAppContext) {
+    use irori_services::power_profiles::{PowerProfile, PowerProfileState};
+
+    let TestDrawerHarness { handle, .. } = open_drawer_test(cx);
+    handle
+        .update(cx, |v, _, cx| {
+            // Hidden when unavailable or only one profile is reported.
+            v.power_profile.state = None;
+            assert!(
+                !v.perf_root_items()
+                    .iter()
+                    .any(|it| it.row == DrawerRow::PowerProfile)
+            );
+            v.power_profile.state = Some(PowerProfileState {
+                active: PowerProfile::Balanced,
+                available: vec![PowerProfile::Balanced],
+            });
+            assert!(
+                !v.perf_root_items()
+                    .iter()
+                    .any(|it| it.row == DrawerRow::PowerProfile)
+            );
+
+            // Shown in Performance LiveTuning when >= 2 profiles exist.
+            v.power_profile.state = Some(PowerProfileState {
+                active: PowerProfile::Balanced,
+                available: vec![
+                    PowerProfile::PowerSaver,
+                    PowerProfile::Balanced,
+                    PowerProfile::Performance,
+                ],
+            });
+            let perf_items = v.perf_root_items();
+            assert!(
+                perf_items
+                    .iter()
+                    .any(|it| it.row == DrawerRow::PowerProfile),
+                "PowerProfile row must appear in Performance tab when selectable"
+            );
+
+            // Pinning Favorite::PowerProfile surfaces it in Menu shortcuts.
+            v.favorites = vec![favorites::Favorite::PowerProfile];
+            assert!(
+                v.menu_root_items()
+                    .iter()
+                    .any(|it| it.row == DrawerRow::PowerProfile),
+                "pinned PowerProfile favorite must surface in Menu tab"
+            );
+
+            // Stepping right advances Balanced -> Performance via isolated HardwareService.
+            v.select_tab(DrawerTab::Performance, cx);
+            v.power_profile.state = Some(PowerProfileState {
+                active: PowerProfile::Balanced,
+                available: vec![
+                    PowerProfile::PowerSaver,
+                    PowerProfile::Balanced,
+                    PowerProfile::Performance,
+                ],
+            });
+            v.adjust_row(&DrawerRow::PowerProfile, 1, cx);
+        })
+        .unwrap();
+    cx.run_until_parked();
+    handle
+        .read_with(cx, |v, _| {
+            assert_eq!(
+                v.power_profile.state.as_ref().map(|s| s.active),
+                Some(PowerProfile::Performance)
+            );
+        })
+        .unwrap();
+}

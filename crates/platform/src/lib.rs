@@ -21,6 +21,7 @@ pub mod network;
 pub mod now_playing;
 pub mod pipe;
 pub mod power;
+pub mod power_profile;
 pub mod prefix_diff;
 pub mod process_hardening;
 pub mod process_util;

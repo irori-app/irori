@@ -10,6 +10,7 @@ use super::{DrawerItem, DrawerRow, OverlayDrawerView};
 pub enum Favorite {
     Fps,
     Hud,
+    PowerProfile,
     Volume,
     Brightness,
     Captures,
@@ -17,9 +18,10 @@ pub enum Favorite {
 
 const MAX_FAVORITES: usize = 3;
 impl Favorite {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Fps,
         Self::Hud,
+        Self::PowerProfile,
         Self::Volume,
         Self::Brightness,
         Self::Captures,
@@ -29,6 +31,7 @@ impl Favorite {
         match self {
             Self::Fps => "fps",
             Self::Hud => "hud",
+            Self::PowerProfile => "power_profile",
             Self::Volume => "volume",
             Self::Brightness => "brightness",
             Self::Captures => "capture",
@@ -39,6 +42,7 @@ impl Favorite {
         match self {
             Self::Fps => t("bigpicture.overlay.drawer.session_cap"),
             Self::Hud => SharedString::new_static("MangoHud"),
+            Self::PowerProfile => t("bigpicture.overlay.drawer.power_profile"),
             Self::Volume => t("bigpicture.overlay.drawer.game_volume"),
             Self::Brightness => t("bigpicture.system.brightness"),
             Self::Captures => t("bigpicture.overlay.drawer.captures"),
@@ -107,6 +111,9 @@ impl OverlayDrawerView {
                         .row
                         .clone(),
                     Favorite::Hud if self.live.hud.is_some() => DrawerRow::SessionHud,
+                    Favorite::PowerProfile if self.power_profile_available() => {
+                        DrawerRow::PowerProfile
+                    }
                     Favorite::Volume if self.game_audio.game.is_some() => DrawerRow::GameVolume,
                     Favorite::Brightness if self.brightness.is_some() => DrawerRow::Brightness,
                     Favorite::Captures => DrawerRow::OpenCaptures,

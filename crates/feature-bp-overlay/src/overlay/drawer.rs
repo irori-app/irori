@@ -10,6 +10,7 @@ mod live;
 mod metrics;
 mod navigation;
 mod perf_pane;
+mod power_profile;
 mod render;
 mod rows;
 pub(crate) mod state;
@@ -273,6 +274,7 @@ pub struct OverlayDrawerView {
     hud_active_at_open: bool,
     pub(super) gamescope_live: GamescopeLiveState,
     pub(super) gamescope_integration: bool,
+    power_profile: power_profile::PowerProfileUiState,
     pub(super) achievements: std::sync::Arc<Vec<Achievement>>,
     achievement_interest: Option<irori_services::achievements::AchievementInterest>,
     achievement_revision: u64,
@@ -437,6 +439,7 @@ impl OverlayDrawerView {
             hud_active_at_open,
             gamescope_live: GamescopeLiveState::default(),
             gamescope_integration: false,
+            power_profile: power_profile::PowerProfileUiState::default(),
             achievements: Default::default(),
             achievement_interest: None,
             achievement_revision: 0,
@@ -473,6 +476,7 @@ impl OverlayDrawerView {
         view.refresh_audio(cx);
         view.refresh_brightness(cx);
         view.refresh_gamescope_live(cx);
+        view.refresh_power_profile(cx);
         view.sync_session(None, cx);
         view.refresh_steam_hud_probe(cx);
         view.refresh_gamescope_integration(cx);

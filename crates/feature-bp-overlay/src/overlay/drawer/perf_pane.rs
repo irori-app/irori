@@ -170,6 +170,9 @@ impl OverlayDrawerView {
             }
             items.push(DrawerItem::plain(DrawerRow::GsAllowTearing));
         }
+        if self.power_profile_available() {
+            items.push(DrawerItem::plain(DrawerRow::PowerProfile));
+        }
         if let Some(item) = items.get_mut(start) {
             item.section = Some(SectionHeader::LiveTuning);
         }
@@ -464,6 +467,10 @@ impl OverlayDrawerView {
             return true;
         }
         if self.step_gamescope(row, step, cx) {
+            return true;
+        }
+        if matches!(row, DrawerRow::PowerProfile) {
+            self.step_power_profile(step, cx);
             return true;
         }
         let snap = self.perf_snapshot(cx);

@@ -18,6 +18,7 @@ impl OverlayDrawerView {
             self.refresh_audio(cx);
         } else if tab == DrawerTab::Performance {
             self.refresh_gamescope_live(cx);
+            self.refresh_power_profile(cx);
             self.sync_session(None, cx);
         } else if tab == DrawerTab::System {
             self.refresh_brightness(cx);

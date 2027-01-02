@@ -14,6 +14,7 @@ pub mod displays;
 pub mod drives;
 pub mod gpu_hide;
 pub mod now_playing;
+pub mod power_profiles;
 pub mod sc_controller;
 pub mod screenshots;
 pub mod text_inject;
