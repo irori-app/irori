@@ -16,6 +16,7 @@ use crate::compat;
 use crate::error::{Error, Result, TargetPlatform};
 use crate::product_config::{find_case_insensitive, mac_bundle_executable};
 use crate::product_db::{self, ProductInstall};
+use crate::wow;
 
 /// Standard `.build.info` table filename at the root of a Battle.net game folder.
 pub const BUILD_INFO_FILE: &str = ".build.info";
@@ -50,6 +51,8 @@ pub enum DetectionSource {
     MacAppBundle,
     /// Discovered via classic pre-CASC game files (e.g. `Diablo II.exe` + `d2data.mpq`).
     ClassicFiles,
+    /// Discovered via a World of Warcraft variant subfolder (`_retail_`, `_classic_`, etc.).
+    WowSubfolder,
 }
 
 /// Metadata for a discovered local Battle.net installation.
@@ -78,7 +81,14 @@ pub fn detect_install_dir(dir: &Path) -> Result<Vec<DetectedInstall>> {
         let text = std::fs::read_to_string(&build_info_path)
             .map_err(|e| Error::io(&build_info_path, e))?;
         let local_code = read_local_product_code(dir);
-        return parse_build_info_installs(dir, &text, local_code.as_deref());
+        let mut installs = parse_build_info_installs(dir, &text, local_code.as_deref())?;
+        if installs
+            .iter()
+            .any(|i| wow::is_wow_product(&i.product_code))
+        {
+            wow::merge_wow_subfolders(dir, &mut installs);
+        }
+        return Ok(installs);
     }
 
     let local_db_path = dir.join(LOCAL_PRODUCT_DB_FILE);
@@ -91,8 +101,20 @@ pub fn detect_install_dir(dir: &Path) -> Result<Vec<DetectedInstall>> {
             infer_platform_from_dir(dir),
             DetectionSource::LocalProductDb,
         ) {
-            return Ok(vec![found]);
+            let mut installs = vec![found];
+            if installs
+                .iter()
+                .any(|i| wow::is_wow_product(&i.product_code))
+            {
+                wow::merge_wow_subfolders(dir, &mut installs);
+            }
+            return Ok(installs);
         }
+    }
+
+    let wow_subfolders = wow::detect_subfolders(dir, None);
+    if !wow_subfolders.is_empty() {
+        return Ok(wow_subfolders);
     }
 
     if let Some(found) = detect_classic_dir(dir) {
@@ -191,6 +213,7 @@ pub fn scan_wine_prefix(prefix: &Path) -> Result<Vec<DetectedInstall>> {
         Vec::new()
     };
     append_classic_in_roots(&drive_c, &mut installs);
+    append_wow_in_roots(&drive_c, &mut installs);
     Ok(installs)
 }
 
@@ -225,6 +248,65 @@ fn append_classic_in_roots(drive_root: &Path, installs: &mut Vec<DetectedInstall
     }
 }
 
+fn append_wow_in_roots(drive_root: &Path, installs: &mut Vec<DetectedInstall>) {
+    for rel in [
+        "Program Files (x86)/World of Warcraft",
+        "Program Files/World of Warcraft",
+    ] {
+        let candidate = find_case_insensitive(drive_root, Path::new(rel));
+        if !candidate.is_dir() {
+            continue;
+        }
+        let Ok(found) = detect_install_dir(&candidate) else {
+            continue;
+        };
+        for item in found {
+            if !installs.iter().any(|existing| {
+                existing
+                    .product_code
+                    .eq_ignore_ascii_case(&item.product_code)
+                    && existing.install_dir == item.install_dir
+            }) {
+                installs.push(item);
+            }
+        }
+    }
+}
+
+fn expand_agent_wow_roots(installs: &mut Vec<DetectedInstall>) {
+    let mut wow_roots: Vec<PathBuf> = Vec::new();
+    for item in installs.iter() {
+        if wow::is_wow_product(&item.product_code)
+            && item.install_dir.is_dir()
+            && !wow_roots.contains(&item.install_dir)
+        {
+            wow_roots.push(item.install_dir.clone());
+        }
+    }
+    for root in wow_roots {
+        let build_info_path = root.join(BUILD_INFO_FILE);
+        if build_info_path.is_file()
+            && let Ok(text) = std::fs::read_to_string(&build_info_path)
+            && let Ok(rows) = parse_build_info_installs(&root, &text, None)
+        {
+            for row in rows {
+                if !wow::is_wow_product(&row.product_code)
+                    || row.executable.is_none()
+                    || installs.iter().any(|existing| {
+                        existing
+                            .product_code
+                            .eq_ignore_ascii_case(&row.product_code)
+                    })
+                {
+                    continue;
+                }
+                installs.push(row);
+            }
+        }
+        wow::merge_wow_subfolders(&root, installs);
+    }
+}
+
 /// Scan a specific Battle.net Agent `product.db` file with a caller-supplied
 /// install-path resolver.
 pub fn scan_agent_product_db(
@@ -256,6 +338,7 @@ pub fn scan_agent_product_db(
             installs.push(found);
         }
     }
+    expand_agent_wow_roots(&mut installs);
     Ok(installs)
 }
 
@@ -343,7 +426,9 @@ fn parse_build_info_installs(
         let tags = row.get("Tags").unwrap_or_default().to_owned();
         let platform =
             infer_platform_from_tags(&tags).unwrap_or_else(|| infer_platform_from_dir(dir));
-        let executable = if platform == TargetPlatform::MacOs {
+        let executable = if wow::is_wow_product(&product_code) {
+            wow::find_variant_executable(dir, &product_code, platform)
+        } else if platform == TargetPlatform::MacOs {
             find_mac_app_bundles(dir)
                 .into_iter()
                 .find_map(|(bundle, exe)| exe.or(Some(bundle)))
@@ -417,7 +502,9 @@ fn install_from_record(
         })
         .unwrap_or_else(|| code.to_owned());
     let platform = infer_platform_from_tags(&base.active_tag_string).unwrap_or(default_platform);
-    let executable = if platform == TargetPlatform::MacOs && install_dir.is_dir() {
+    let executable = if wow::is_wow_product(code) && install_dir.is_dir() {
+        wow::find_variant_executable(&install_dir, code, platform)
+    } else if platform == TargetPlatform::MacOs && install_dir.is_dir() {
         find_mac_app_bundles(&install_dir)
             .into_iter()
             .find_map(|(bundle, exe)| exe.or(Some(bundle)))
