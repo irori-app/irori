@@ -164,10 +164,15 @@ async fn probe_remote_asset_size(url: &str) -> Option<u64> {
     None
 }
 
+struct DirectTarget<'a> {
+    base: &'a str,
+    html_origin: &'a str,
+    owner: &'a str,
+    repo: &'a str,
+}
+
 async fn resolve_direct_filename(
-    layout: &Layout,
-    owner: &str,
-    repo: &str,
+    target: DirectTarget<'_>,
     tag: &str,
     name: &str,
     sha256: Option<String>,
@@ -177,10 +182,14 @@ async fn resolve_direct_filename(
     if kind == AssetKind::Unsupported {
         return None;
     }
-    let download_url = build_direct_download_url(web_base(layout), owner, repo, tag, name)?;
+    let download_url =
+        build_direct_download_url(target.base, target.owner, target.repo, tag, name)?;
     let size = probe_remote_asset_size(&download_url).await?;
 
-    let html_url = format!("https://github.com/{owner}/{repo}/releases/tag/{tag}");
+    let html_url = format!(
+        "{}/{}/{}/releases/tag/{tag}",
+        target.html_origin, target.owner, target.repo
+    );
     let asset = ReleaseAsset {
         name: name.to_owned(),
         download_url: download_url.clone(),
@@ -203,10 +212,11 @@ async fn resolve_direct_filename(
     Some((release, asset, kind))
 }
 
-/// Resolve a GitHub release asset directly from `pc-catalog.json`'s `tag` and
-/// `files[os].name` using GitHub's uncounted web/CDN download route, avoiding
+/// Resolve a GitHub or Forgejo release asset directly from `pc-catalog.json`'s
+/// `tag` and `files[os].name` using uncounted web/CDN download routes, avoiding
 /// `api.github.com`'s 60 req/hr rate limit completely.
 ///
+/// Forgejo hosts require a valid 64-hex SHA-256 digest in `files[os].sha256`.
 /// Returns `None` when the entry lacks an exact `files[os].name` entry, when
 /// working offline, or if the direct URL does not respond with a valid file.
 pub async fn resolve_direct_catalog_asset(
@@ -218,7 +228,25 @@ pub async fn resolve_direct_catalog_asset(
     if net::working_offline() {
         return None;
     }
-    let (owner, repo) = entry.github_repo()?;
+    let (base, html_origin, owner, repo, require_sha) =
+        if let Some((owner, repo)) = entry.github_repo() {
+            (
+                web_base(layout).to_owned(),
+                "https://github.com".to_owned(),
+                owner,
+                repo,
+                false,
+            )
+        } else if let Some((host, owner, repo)) = entry.forgejo_repo() {
+            let origin = format!("https://{host}");
+            let base = layout
+                .github_api_base
+                .clone()
+                .unwrap_or_else(|| origin.clone());
+            (base, origin, owner, repo, true)
+        } else {
+            return None;
+        };
     let tag = entry.tag_for_os(os)?;
     let file_digest = entry.files.get(os.catalog_key())?;
     if file_digest.is_blocked_unverified() {
@@ -241,7 +269,22 @@ pub async fn resolve_direct_catalog_asset(
         .map(str::trim)
         .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(str::to_ascii_lowercase);
-    resolve_direct_filename(layout, owner, repo, tag, name, sha256, boot_kind).await
+    if require_sha && sha256.is_none() {
+        return None;
+    }
+    resolve_direct_filename(
+        DirectTarget {
+            base: &base,
+            html_origin: &html_origin,
+            owner,
+            repo,
+        },
+        tag,
+        name,
+        sha256,
+        boot_kind,
+    )
+    .await
 }
 
 /// Direct-download fallback using an exact (non-wildcard) `entry.assets[os]`
@@ -263,7 +306,19 @@ pub async fn resolve_direct_assets_entry(
         .map(String::as_str)
         .map(str::trim)
         .filter(|s| is_safe_asset_name(s))?;
-    resolve_direct_filename(layout, owner, repo, tag, name, None, boot_kind).await
+    resolve_direct_filename(
+        DirectTarget {
+            base: web_base(layout),
+            html_origin: "https://github.com",
+            owner,
+            repo,
+        },
+        tag,
+        name,
+        None,
+        boot_kind,
+    )
+    .await
 }
 
 /// Resolve a GitHub release and select the matching asset via GitHub's
@@ -676,88 +731,5 @@ fn extract_sha256_in_fragment(fragment: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_github_expanded_assets_rows_and_digests() {
-        let html = r#"
-        <ul data-view-component="true">
-          <li class="Box-row">
-            <a href="/diasurgical/DevilutionX/releases/download/1.5.5/devilutionx-linux-x86_64.appimage">
-              <span>devilutionx-linux-x86_64.appimage</span>
-            </a>
-            <span class="Truncate-text">sha256:38a88b3e1f127ec8436949a1766937838ba6596a15686773c69c7e0482816c61</span>
-          </li>
-          <li class="Box-row">
-            <a href="/diasurgical/DevilutionX/releases/download/1.5.5/My%20Game%20Linux.zip">
-              <span>My Game Linux.zip</span>
-            </a>
-          </li>
-          <li class="Box-row">
-            <a href="/diasurgical/DevilutionX/archive/refs/tags/1.5.5.zip">Source code (zip)</a>
-          </li>
-          <li class="Box-row">
-            <a href="https://evil.example/diasurgical/DevilutionX/releases/download/1.5.5/fake.zip">Fake</a>
-          </li>
-          <li class="Box-row">
-            <a href="/other-org/DevilutionX/releases/download/1.5.5/other.zip">Other</a>
-          </li>
-        </ul>
-        "#;
-        let base = reqwest::Url::parse("https://github.com").unwrap();
-        let assets = parse_expanded_assets_html(html, &base, "diasurgical", "devilutionx", None);
-        assert_eq!(assets.len(), 2);
-        assert_eq!(assets[0].name, "devilutionx-linux-x86_64.appimage");
-        assert_eq!(
-            assets[0].browser_download_url,
-            "https://github.com/diasurgical/DevilutionX/releases/download/1.5.5/devilutionx-linux-x86_64.appimage"
-        );
-        assert_eq!(
-            assets[0].sha256.as_deref(),
-            Some("38a88b3e1f127ec8436949a1766937838ba6596a15686773c69c7e0482816c61")
-        );
-        assert_eq!(assets[1].name, "My Game Linux.zip");
-        assert_eq!(assets[1].sha256, None);
-    }
-
-    #[test]
-    fn accepts_transferred_repo_links_from_redirected_path() {
-        let html = r#"
-        <ul>
-          <li>
-            <a href="/new-org/new-repo/releases/download/v2.0/port-linux.tar.gz">port-linux.tar.gz</a>
-          </li>
-        </ul>
-        "#;
-        let base = reqwest::Url::parse("https://github.com").unwrap();
-        let effective =
-            extract_owner_repo_from_path("/new-org/new-repo/releases/expanded_assets/v2.0");
-        let assets =
-            parse_expanded_assets_html(html, &base, "old-org", "old-repo", effective.as_ref());
-        assert_eq!(assets.len(), 1);
-        assert_eq!(assets[0].name, "port-linux.tar.gz");
-    }
-
-    #[test]
-    fn extracts_and_decodes_tag_from_latest_redirect() {
-        assert_eq!(
-            extract_tag_from_redirect_path("/diasurgical/DevilutionX/releases/tag/1.5.5")
-                .as_deref(),
-            Some("1.5.5")
-        );
-        assert_eq!(
-            extract_tag_from_redirect_path("/org/repo/releases/tag/v1.0%2Bhotfix/").as_deref(),
-            Some("v1.0+hotfix")
-        );
-        assert_eq!(
-            extract_tag_from_redirect_path("/org/repo/releases/tag/release/1.2").as_deref(),
-            Some("release/1.2")
-        );
-        assert_eq!(extract_tag_from_redirect_path("/org/repo/releases"), None);
-        assert_eq!(
-            extract_tag_from_redirect_path("/org/repo/releases/tag/..%2Fevil"),
-            None
-        );
-    }
-}
+#[path = "web_release_tests.rs"]
+mod tests;

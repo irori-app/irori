@@ -214,3 +214,19 @@ fn every_system_logo_stays_within_svg_nesting_ceiling_and_renders_on_512k_stack(
         .join()
         .expect("all bundled system logos rasterize on a 512 KiB worker stack");
 }
+
+#[test]
+fn on_dark_surface_and_radius_defaults_and_distinct_cache_keys() {
+    let mut logo =
+        SystemLogo::of("switch2", gpui_kit::rems(2.), gpui_kit::rems(2.)).expect("switch2 bundled");
+    assert!(!logo.on_dark_surface);
+    assert!(logo.radius.is_none());
+    logo.on_dark_surface = true;
+    logo.radius = Some(gpui_kit::rems(0.25));
+    assert!(logo.on_dark_surface);
+    assert_eq!(logo.radius, Some(gpui_kit::rems(0.25)));
+
+    let (light_key, ..) = cache_key(gpui_kit::rgb(0x181a1f).into(), false);
+    let (dark_key, ..) = cache_key(gpui_kit::rgb(0xf1f3f5).into(), true);
+    assert_ne!(light_key, dark_key);
+}

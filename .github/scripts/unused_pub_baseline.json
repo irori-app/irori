@@ -1457,7 +1457,6 @@
   "crates/psn/src/model.rs::TitlesPage": 1,
   "crates/psn/src/model.rs::parse_play_duration": 1,
   "crates/recomp/src/catalog.rs::BootFiles": 1,
-  "crates/recomp/src/catalog.rs::FileDigest": 1,
   "crates/recomp/src/catalog.rs::QuiverInfo": 1,
   "crates/recomp/src/catalog.rs::SupportInfo": 1,
   "crates/recomp/src/catalog.rs::TitleGroup": 1,

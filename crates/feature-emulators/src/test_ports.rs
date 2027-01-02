@@ -1,6 +1,6 @@
 //! Test adapter wrapping `RecompStore` in `irori_ui::store_ports::recomp::RecompPort`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -46,6 +46,16 @@ fn from_file_mode(m: irori_recomp::FileMode) -> FileMode {
 }
 
 pub(crate) fn recomp_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> {
+    recomp_entry_with(e, &HashMap::new(), &BTreeMap::new())
+}
+
+fn recomp_entry_with(
+    e: &irori_recomp::CatalogEntry,
+    trending_map: &HashMap<&str, &irori_recomp::TrendingEntry>,
+    banner_info: &BTreeMap<String, irori_recomp::BannerInfo>,
+) -> Arc<CatalogEntry> {
+    let tr = trending_map.get(e.id.as_str()).copied();
+    let bi = banner_info.get(&e.id);
     Arc::new(CatalogEntry {
         id: e.id.clone(),
         name: e.name.clone(),
@@ -60,7 +70,13 @@ pub(crate) fn recomp_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> 
         released: e.released.clone(),
         size: e.size,
         downloads: e.downloads,
+        players: e.players,
         stars: e.stars,
+        trending_rank: tr.map(|t| t.rank),
+        trending_delta: tr.and_then(irori_recomp::TrendingEntry::rank_delta),
+        trending_is_new: tr.is_some_and(irori_recomp::TrendingEntry::is_new_entry),
+        banner_kind: bi.and_then(|b| b.kind.clone()),
+        banner_rank: bi.and_then(|b| b.rank).or_else(|| tr.map(|t| t.rank)),
         blurb: e.blurb.clone(),
         adds: e.adds.clone(),
         description: e.description.clone(),
@@ -110,19 +126,56 @@ pub(crate) fn recomp_entry(e: &irori_recomp::CatalogEntry) -> Arc<CatalogEntry> 
     })
 }
 
-fn from_group(g: irori_recomp::GroupedEntry) -> GroupedEntry {
+fn from_group(
+    g: irori_recomp::GroupedEntry,
+    trending_map: &HashMap<&str, &irori_recomp::TrendingEntry>,
+    banner_info: &BTreeMap<String, irori_recomp::BannerInfo>,
+) -> GroupedEntry {
     GroupedEntry {
-        primary: recomp_entry(&g.primary),
+        primary: recomp_entry_with(&g.primary, trending_map, banner_info),
         group_name: g.group_name,
         why: g.why,
-        alternatives: g.alternatives.iter().map(|a| recomp_entry(a)).collect(),
+        alternatives: g
+            .alternatives
+            .iter()
+            .map(|a| recomp_entry_with(a, trending_map, banner_info))
+            .collect(),
     }
 }
 
 fn from_catalog(
     cat: &irori_recomp::Catalog,
+    trending: Option<&irori_recomp::TrendingFeed>,
     warnings: Vec<irori_recomp::CatalogWarning>,
 ) -> Arc<Catalog> {
+    let mut trending_map: HashMap<&str, &irori_recomp::TrendingEntry> = HashMap::new();
+    if let Some(feed) = trending {
+        for entry in &feed.entries {
+            let resolved = cat.resolve_id(entry.id.trim());
+            if !resolved.is_empty() {
+                trending_map.entry(resolved).or_insert(entry);
+            }
+        }
+    }
+    let banners = cat
+        .banners
+        .iter()
+        .map(|(os, ids)| {
+            (
+                os.to_ascii_lowercase(),
+                ids.iter()
+                    .map(|id| cat.resolve_id(id.trim()).to_owned())
+                    .filter(|id| !id.is_empty())
+                    .collect(),
+            )
+        })
+        .collect();
+    let banner_order = cat
+        .banner
+        .iter()
+        .map(|id| cat.resolve_id(id.trim()).to_owned())
+        .filter(|id| !id.is_empty())
+        .collect();
     Arc::new(Catalog {
         origins: cat
             .origins
@@ -135,13 +188,15 @@ fn from_catalog(
         grouped_games: cat
             .grouped_entries(false)
             .into_iter()
-            .map(from_group)
+            .map(|g| from_group(g, &trending_map, &cat.banner_info))
             .collect(),
         coming_soon: cat
             .coming_soon_entries()
             .into_iter()
-            .map(from_group)
+            .map(|g| from_group(g, &trending_map, &cat.banner_info))
             .collect(),
+        banners,
+        banner_order,
         warnings: warnings
             .into_iter()
             .map(|w| CatalogWarning {
@@ -155,16 +210,22 @@ fn from_catalog(
 #[irori_core::async_trait]
 impl RecompPort for TestRecomp {
     fn catalog_snapshot(&self) -> Option<Arc<Catalog>> {
+        let trending = self.0.trending_snapshot();
         self.0
             .catalog_snapshot()
-            .map(|c| from_catalog(&c, self.0.catalog_warnings()))
+            .map(|c| from_catalog(&c, trending.as_deref(), self.0.catalog_warnings()))
     }
     fn clear_catalog_cache(&self) {
         self.0.clear_catalog_cache();
     }
     async fn refresh_catalog(&self, force: bool) -> Result<Arc<Catalog>> {
         let cat = self.0.refresh_catalog(force).await?;
-        Ok(from_catalog(&cat, self.0.catalog_warnings()))
+        let trending = self.0.trending_snapshot();
+        Ok(from_catalog(
+            &cat,
+            trending.as_deref(),
+            self.0.catalog_warnings(),
+        ))
     }
     fn set_preferred_source(&self, app: &str, source: CatalogSource) {
         self.0.set_preferred_source(app, to_source(source));

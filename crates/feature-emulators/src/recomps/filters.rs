@@ -1,20 +1,20 @@
 //! Draft platform and availability filters. Closing the dialog discards the draft.
+use super::cards::render_origin_logo;
 use super::popovers::native_filter_label;
-use super::query::{FilterState, StoreSnapshot, matching_groups};
+use super::query::{FilterState, StoreSnapshot, matching_groups, origin_logo_id};
 use super::toolbar::count_chip;
 use super::{PAGE, RecompsSection};
 use crate::common::{cap_btn, capsule_input, heading_xs, row_between, tonal_pill_surface};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::{Icon, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{Icon, Sizable as _, StyledExt as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::{
     AnyElement, AppContext as _, Context, ElementId, Entity, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
     Subscription, WeakEntity, Window, div, rems,
 };
 use irori_ui::components::{
-    CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, SystemLogo, clamped_modal_width,
-    open_modal_shell,
+    CapsuleBtn, CapsuleBtnVariant, ModalShellSpec, clamped_modal_width, open_modal_shell,
 };
 use irori_ui::i18n::{t, t_args};
 use irori_ui::style::{max_h_scroll, visible_size};
@@ -82,21 +82,6 @@ fn family(id: &str) -> Family {
         "x360" | "xbox" | "xseries" | "xone" => Family::Xbox,
         "dc" | "genesis" | "saturn" | "gg" | "s32x" => Family::Sega,
         _ => Family::Other,
-    }
-}
-fn logo_id(id: &str) -> &str {
-    match id {
-        "ps1" => "psx",
-        "gc" => "gamecube",
-        "ds" => "nds",
-        "vb" => "virtualboy",
-        "vita" => "psvita",
-        "dc" => "dreamcast",
-        "gg" => "gamegear",
-        "s32x" => "32x",
-        "x360" => "xbox360",
-        "xone" | "xseries" => "xbox",
-        _ => id,
     }
 }
 
@@ -297,6 +282,73 @@ impl Filters {
             }))
             .into_any_element()
     }
+    fn render_platform_tile(
+        &self,
+        id: &str,
+        title: &str,
+        count: usize,
+        c: &UiColors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = id.to_owned();
+        let sel = format!("recomp-origin-{id}");
+        let active = self.origins.contains(&key);
+        let logo = render_origin_logo(id, 2.05, 2.45, 11.5, false, 0.32).unwrap_or_else(|| {
+            Icon::new(if id == "pc" {
+                IconName::Monitor
+            } else if id == "mobile" {
+                IconName::Smartphone
+            } else {
+                IconName::Layers
+            })
+            .size(rems(2.15))
+            .into_any_element()
+        });
+        tonal_pill_surface(ElementId::Name(sel.clone().into()), active, c.primary, cx)
+            .debug_selector(move || sel.clone())
+            .flex_col()
+            .items_stretch()
+            .justify_between()
+            .rounded(rems(0.75))
+            .flex_1()
+            .min_w_0()
+            .h(rems(5.8))
+            .p_2p5()
+            .gap_1p5()
+            .child(
+                div()
+                    .w_full()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(logo),
+            )
+            .child(
+                row_between()
+                    .w_full()
+                    .gap_2()
+                    .child(
+                        div()
+                            .min_w_0()
+                            .flex_1()
+                            .text_xs()
+                            .font_medium()
+                            .truncate()
+                            .child(title.to_owned()),
+                    )
+                    .child(count_chip(count, c.fg.opacity(0.08), cx)),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if this.origins.contains(&key) {
+                    this.origins.retain(|i| i != &key);
+                } else {
+                    this.origins.push(key.clone());
+                }
+                cx.notify();
+            }))
+            .into_any_element()
+    }
 }
 impl Render for Filters {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -334,9 +386,7 @@ impl Render for Filters {
         ));
         let mut list = v_flex().w_full().gap_2().pr_2();
         let width = clamped_modal_width(FILTER_WIDTH, w) - w.rem_size() * 3.;
-        let cols = if width >= w.rem_size() * 60. {
-            4
-        } else if width >= w.rem_size() * 45. {
+        let cols = if width >= w.rem_size() * 48. {
             3
         } else if width >= w.rem_size() * 30. {
             2
@@ -374,7 +424,7 @@ impl Render for Filters {
                 .filter(|(id, title, _)| {
                     family(id) == group
                         && self.category.includes(id)
-                        && format!("{} {} {} {}", label, title, id, logo_id(id))
+                        && format!("{} {} {} {}", label, title, id, origin_logo_id(id))
                             .to_lowercase()
                             .contains(&query)
                 })
@@ -387,51 +437,8 @@ impl Render for Filters {
             for chunk in items.chunks(cols) {
                 let mut row = h_flex().w_full().gap_2();
                 for (id, title, _) in chunk.iter().copied() {
-                    let key = id.clone();
-                    let sel = format!("recomp-origin-{id}");
-                    let active = self.origins.contains(id);
-                    let logo = SystemLogo::of(logo_id(id), rems(3.), rems(1.75))
-                        .map(IntoElement::into_any_element)
-                        .unwrap_or_else(|| {
-                            Icon::new(if id == "pc" {
-                                IconName::Monitor
-                            } else if id == "mobile" {
-                                IconName::Smartphone
-                            } else {
-                                IconName::Layers
-                            })
-                            .large()
-                            .into_any_element()
-                        });
-                    row = row.child(
-                        tonal_pill_surface(
-                            ElementId::Name(sel.clone().into()),
-                            active,
-                            c.primary,
-                            cx,
-                        )
-                        .debug_selector(move || sel.clone())
-                        .rounded(rems(0.65))
-                        .flex_1()
-                        .min_w_0()
-                        .h(rems(2.8))
-                        .px_2()
-                        .child(logo)
-                        .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                        .child(count_chip(
-                            counts.get(id).copied().unwrap_or_default(),
-                            c.fg.opacity(0.08),
-                            cx,
-                        ))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if this.origins.contains(&key) {
-                                this.origins.retain(|i| i != &key);
-                            } else {
-                                this.origins.push(key.clone());
-                            }
-                            cx.notify();
-                        })),
-                    );
+                    let count = counts.get(id).copied().unwrap_or_default();
+                    row = row.child(self.render_platform_tile(id, title, count, &c, cx));
                 }
                 for _ in chunk.len()..cols {
                     row = row.child(div().flex_1());
@@ -495,6 +502,22 @@ impl Render for Filters {
 #[cfg(test)]
 mod tests {
     use super::{Category, Family};
+    use crate::recomps::query::{is_square_badge_logo, origin_logo_id, origin_logo_suffix};
+
+    #[test]
+    fn origin_logo_mapping_handles_aliases_and_xbox_suffixes() {
+        assert_eq!(origin_logo_id("gc"), "gamecube");
+        assert_eq!(origin_logo_id("PS1"), "psx");
+        assert_eq!(origin_logo_id("x360"), "xbox360");
+        assert_eq!(origin_logo_id("xseries"), "xbox");
+        assert_eq!(origin_logo_id("switch2"), "switch2");
+        assert_eq!(origin_logo_suffix("xone"), Some("One"));
+        assert_eq!(origin_logo_suffix("xseries"), Some("X|S"));
+        assert_eq!(origin_logo_suffix("xbox"), None);
+        assert!(is_square_badge_logo("switch"));
+        assert!(is_square_badge_logo("switch2"));
+        assert!(!is_square_badge_logo("gamecube"));
+    }
 
     #[test]
     fn pc_is_separate_from_other_platforms() {

@@ -84,6 +84,20 @@ impl RecompStore {
             });
         }
 
+        if entry.forgejo_repo().is_some()
+            && let Some((release, asset, kind)) =
+                catalog::resolve_direct_catalog_asset(&self.layout, &entry, os, boot_kind).await
+        {
+            return Ok(ResolvedRelease {
+                entry,
+                release,
+                asset,
+                kind,
+                source: CatalogSource::RecompLauncher,
+                listed_version: None,
+            });
+        }
+
         if let Some((owner, repo)) = entry.github_repo() {
             if let Some((release, asset, kind)) =
                 catalog::resolve_direct_catalog_asset(&self.layout, &entry, os, boot_kind).await
@@ -215,25 +229,32 @@ impl RecompStore {
         }
         let configured = (self.settings)().recomps_catalog_url.clone();
         let rl_url = catalog::catalog_url(&self.layout, &configured);
+        let t_url = catalog::trending_url(&self.layout, &configured);
         let q_url = catalog::quiver_api_url(&self.layout, &configured);
-        let catalog =
-            match catalog::fetch_or_cached_merged(&self.layout, &rl_url, q_url.as_deref(), false)
-                .await
-            {
-                Ok(loaded) => {
-                    let mut s = self.state.write();
-                    s.warnings = loaded.warnings;
-                    if s.catalog.is_some() {
-                        s.catalog = Some(loaded.catalog.clone());
-                        s.recompose();
-                    }
-                    Some(loaded.catalog)
+        let catalog = match catalog::fetch_or_cached_merged(
+            &self.layout,
+            &rl_url,
+            t_url.as_deref(),
+            q_url.as_deref(),
+            false,
+        )
+        .await
+        {
+            Ok(loaded) => {
+                let mut s = self.state.write();
+                s.warnings = loaded.warnings;
+                if s.catalog.is_some() {
+                    s.catalog = Some(loaded.catalog.clone());
+                    s.trending = loaded.trending;
+                    s.recompose();
                 }
-                Err(e) => {
-                    tracing::debug!("refreshing Recomp catalog for update check: {e:#}");
-                    self.state.read().catalog.clone()
-                }
-            };
+                Some(loaded.catalog)
+            }
+            Err(e) => {
+                tracing::debug!("refreshing Recomp catalog for update check: {e:#}");
+                self.state.read().catalog.clone()
+            }
+        };
         let mut updatable = Vec::new();
         for (app, rec) in installed {
             if rec.version == "imported" || rec.version == "offline" {
@@ -321,11 +342,25 @@ pub fn build_options_for(entry: &CatalogEntry) -> Vec<CatalogBuildOption> {
         ("windows", Os::Windows, InstallPlatform::Windows),
     ];
 
-    if sources.contains(&CatalogSource::RecompLauncher) && entry.github_repo().is_some() {
+    let is_forgejo = entry.forgejo_repo().is_some();
+    if sources.contains(&CatalogSource::RecompLauncher)
+        && (entry.github_repo().is_some() || is_forgejo)
+    {
         for &(sys, os, platform) in &platforms {
             let file_digest = entry.files.get(sys);
             if file_digest.is_some_and(|d| d.is_blocked_unverified()) {
                 continue;
+            }
+            if is_forgejo {
+                let has_sha_file = file_digest.is_some_and(|d| {
+                    d.name.as_deref().is_some_and(|n| !n.trim().is_empty())
+                        && d.sha256.as_deref().map(str::trim).is_some_and(|h| {
+                            h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                });
+                if !has_sha_file {
+                    continue;
+                }
             }
             let has_sys = entry.systems.iter().any(|s| s.eq_ignore_ascii_case(sys))
                 || entry.assets.keys().any(|k| k.eq_ignore_ascii_case(sys))
